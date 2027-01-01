@@ -4,6 +4,7 @@ import { addStep } from '../cases/caseStore.ts';
 import type { Investigator } from '../cases/investigator.ts';
 import type { CityClient, CityFile } from '../city/cityClient.ts';
 import type { Database } from '../db/database.ts';
+import { readCallerFile } from '../reading/callerFile.ts';
 import type { Reader } from '../reading/reader.ts';
 import type { FileReading, MessageReading, Method } from '../reading/readingTypes.ts';
 import { hasEarlierPending, type StoredEvent } from './eventStore.ts';
@@ -88,7 +89,7 @@ async function readMessage({ db, city, reader }: HandlerTools, runUid: string, m
   };
   const readFile = async (file: CityFile) => {
     if (await isRead(db, runUid, file.id)) return;
-    const { reading, method } = await reader.file(runUid, file.id, await city.callerFile(message.run_id, file));
+    const { reading, method } = await readCallerFile(city, reader, runUid, message.run_id, file);
     await saveReading(db, runUid, file.id, 'FILE', reading, method);
   };
   await Promise.all([readText(), ...message.attachments.map(readFile)]);

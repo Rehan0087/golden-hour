@@ -62,6 +62,8 @@ export const WATCH_FROM = 0.3;
 export const RELEASE_FROM = 0.65;
 
 export const SIGNS = {
+  /** Payments this close together belong to the same night. They don't make two accounts old acquaintances. */
+  sameNightMinutes: 12 * 60,
   passThroughMinutes: 60,
   passThroughShare: 0.8,
   farAboveHistory: 1.5,

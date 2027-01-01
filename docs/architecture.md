@@ -34,6 +34,7 @@ whole case again: it traces the money, scores the accounts, and lists what shoul
 | The LLM writes an amount, id or account that isn't in the facts | The message is dropped and a plain one is sent |
 | A freeze is refused | The reason is used: another rule, amount or channel. The same request is never repeated unchanged |
 | A renewal is refused for its channel | It goes out once more through the other channel, under a key of its own |
+| A caller's file can't be opened | It counts as unreadable, and the message is still handled |
 | A document is wrong about how long a freeze lasts | We renew after a third of the stated time, and remember the real length once we see it |
 | R-1 appears again | Bank tokens are new for each run, so new tokens mean a new run |
 

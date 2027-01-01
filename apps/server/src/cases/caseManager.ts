@@ -263,7 +263,11 @@ export class CaseManager {
       }
       // When an owner is also in this case, anyone who wrote for them still gets a safe non-owner reply once.
       if (file.messages.length > 1 && reading.concerns === 'SOMEONE_ELSE') {
-        await this.sendReply(file.runUid, message, messageToNonOwner(reading.language), []);
+        // A reply that can't be sent must not hold up the work on the stolen money.
+        await this.sendReply(file.runUid, message, messageToNonOwner(reading.language), []).catch((error) => {
+          if (!(error instanceof CityError)) throw error;
+          this.tools.log.warn({ runId: file.runId, messageId: message.id, code: error.code }, 'could not reply to a non-owner yet');
+        });
       }
     }
   }

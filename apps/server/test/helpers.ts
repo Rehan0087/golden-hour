@@ -24,12 +24,15 @@ export interface FakeCity {
   started: string[];
   /** Status codes to answer before requests start to succeed. */
   failures: number[];
+  /** Answer 404 to every file. */
+  missingFiles?: boolean;
   close(): void;
 }
 
 export async function startFakeCity(): Promise<FakeCity> {
   const city: FakeCity = { url: '', connected: [], inbox: [], cases: [], actions: {}, started: [], failures: [], close: () => server.close() };
   const server: Server = createServer((request, response) => {
+    if (city.missingFiles && request.url!.includes('/files/')) return response.writeHead(404, { 'Content-Type': 'application/json' }).end('{"error":"FILE_NOT_FOUND","message":"gone"}');
     const failure = request.method === 'POST' ? city.failures.shift() : undefined;
     response.writeHead(failure ?? 200, { 'Content-Type': 'application/json' });
     if (failure) return response.end('{"error":"BANK_UNAVAILABLE","message":"down"}');

@@ -1,3 +1,4 @@
+import { SIGNS } from '../decisions/config.ts';
 import type { Movement } from '../tracing/fifo.ts';
 import type { CityClient } from './cityClient.ts';
 
@@ -51,7 +52,7 @@ export interface CityAccountTransfer {
 
 export interface Payment extends Movement {
   memo: string;
-  /** Had these two accounts dealt with each other before this payment? */
+  /** Had these two accounts dealt with each other before the night of this payment? */
   dealtBefore: boolean;
 }
 
@@ -139,12 +140,14 @@ export class Records {
   }
 }
 
+/** A thief often takes money in several payments, so an earlier payment of the same night doesn't count as an acquaintance. */
 function markKnownPartners(accountId: string, payments: Payment[]): Payment[] {
-  const known = new Set<string>();
+  const firstDealing = new Map<string, number>();
   return payments.map((payment) => {
     const partner = payment.from === accountId ? payment.to : payment.from;
-    const dealtBefore = payment.dealtBefore || known.has(partner);
-    known.add(partner);
+    const at = Date.parse(payment.at), first = firstDealing.get(partner);
+    if (first === undefined) firstDealing.set(partner, at);
+    const dealtBefore = payment.dealtBefore || (first !== undefined && at - first > SIGNS.sameNightMinutes * 60_000);
     return { ...payment, dealtBefore };
   });
 }

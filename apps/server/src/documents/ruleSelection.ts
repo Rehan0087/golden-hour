@@ -65,9 +65,10 @@ interface RankedDocument {
 function documentsInForce(documents: RuleDocument[], { bank, at, withdrawn = new Set() }: RuleQuery): RankedDocument[] {
   const today = at.slice(0, 10);
   const started = documents.map((doc, order) => ({ doc, order }))
-    .filter(({ doc }) => doc.issuer === bank && doc.effective <= today && !withdrawn.has(doc.id));
+    .filter(({ doc }) => doc.issuer === bank && doc.effective <= today);
+  // Also counts what a withdrawn document had replaced: withdrawing it doesn't bring the older one back.
   const replaced = new Set(started.map(({ doc }) => doc.replaces));
-  return started.filter(({ doc }) => !replaced.has(doc.id));
+  return started.filter(({ doc }) => !replaced.has(doc.id) && !withdrawn.has(doc.id));
 }
 
 function byPriority(a: RankedDocument, b: RankedDocument): number {

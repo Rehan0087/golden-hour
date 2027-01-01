@@ -6,6 +6,7 @@ import { bankOf } from '../city/records.ts';
 import type { Database } from '../db/database.ts';
 import { hasEarlierPending } from '../events/eventStore.ts';
 import type { ActionResultReceived, CallerUpdated, FreezeLapsed } from '../events/types.ts';
+import { readCallerFile } from '../reading/callerFile.ts';
 import type { Reader } from '../reading/reader.ts';
 import { addMinutes } from '../runs/cityClock.ts';
 import type { Action, ActionResult, Info } from './actionTypes.ts';
@@ -153,7 +154,7 @@ async function saveStatement({ db, city, reader }: Tools, runUid: string, runId:
     })(),
     ...(answer.attachments ?? []).map(async (file) => {
       if (await exists(file.id)) return;
-      const { reading } = await reader.file(runUid, file.id, await city.callerFile(runId, file));
+      const { reading } = await readCallerFile(city, reader, runUid, runId, file);
       await save(file.id, 'FILE', null, reading);
     }),
   ]);

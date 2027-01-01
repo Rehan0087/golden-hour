@@ -32,6 +32,7 @@ flowchart TD
 - Each sign for or against adds a weight; the sum becomes an estimate from 0.01 to 0.99.
 - All weights are in `apps/server/src/decisions/config.ts`. They are our judgement, based on the banks' own guidance.
   They are not measured probabilities.
+- Two accounts know each other only if they dealt before this night. A thief often takes money in several payments.
 - No sign is enough by itself. A new account, a changed SIM or a shared phone alone proves nothing (CN-02, CN-03, BC-C08).
 - We freeze when `P(stolen) x amount likely to escape > P(innocent) x harm of the freeze`.
   A temporary freeze does less harm, so it needs less certainty.
@@ -42,7 +43,7 @@ flowchart TD
 
 ## Choosing a rule
 CN-01 in code: only the bank's own documents count, from their effective date; a circular wins over a manual,
-then the later one wins. Of the rules that are justified, we take the one that we can meet soonest.
+then the later one wins. Withdrawing a document doesn't bring back the one it had replaced. Of the rules that are justified, we take the one that we can meet soonest.
 
 ## Keeping a freeze
 - Only permanent, active freezes count as saved. Near the end of a run, we say honestly what is frozen only for now.

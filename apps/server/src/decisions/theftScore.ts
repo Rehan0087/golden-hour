@@ -23,7 +23,7 @@ export function scoreClaim(claim: Claim, theft: Payment, claimedTotal: number, s
   if (claim.callerOwnsSource) add('OWNER_REPORTS', `The caller owns ${source.id}, and ${taka(theft.amount)} really left it (${theft.ref})`);
   else if (!claim.isForSomeoneElse) add('NOT_CALLERS_TRANSFER', `The caller says it is their money, but ${theft.ref} left ${source.id}, which isn't theirs`);
 
-  const earlier = source.payments.filter((payment) => payment.at < theft.at && (payment.to === theft.to || payment.from === theft.to));
+  const earlier = source.payments.filter((payment) => minutesBetween(payment.at, theft.at) > SIGNS.sameNightMinutes && (payment.to === theft.to || payment.from === theft.to));
   if (earlier.length) add('KNOWN_RECIPIENT', `${source.id} and ${theft.to} dealt with each other ${earlier.length} times before`);
   else if (theft.dealtBefore) add('KNOWN_RECIPIENT', `${source.id} and ${theft.to} dealt with each other before`);
   else add('NEW_RECIPIENT', `${source.id} had never paid ${theft.to} before`);
@@ -105,5 +105,5 @@ function passedOnQuickly(account: AccountFacts, now: string): { in: number; out:
 }
 
 function tonight(account: AccountFacts, now: string): Payment[] {
-  return account.payments.filter((payment) => minutesBetween(payment.at, now) <= 12 * 60);
+  return account.payments.filter((payment) => minutesBetween(payment.at, now) <= SIGNS.sameNightMinutes);
 }
