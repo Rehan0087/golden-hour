@@ -1,0 +1,8 @@
+.env
+node_modules/
+dist/
+*.log
+CamScanner*.pdf
+# The organisers' document and our working notes are not part of the code
+docs/problem-statement.pdf
+GOLDEN_HOUR_PROMPT.md

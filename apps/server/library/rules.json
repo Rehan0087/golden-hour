@@ -1,0 +1,443 @@
+[
+ {
+  "id": "BC-M03",
+  "issuer": "BCB",
+  "title": "Fraud Desk Manual, 3rd edition",
+  "effective": "2024-01-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": 50000,
+     "repeatRequests": "ALLOWED",
+     "durationMinutes": null,
+     "quote": "The desk may freeze up to 50,000 Tk. For larger amounts, send several requests of 50,000 Tk or less."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": [
+    "Releasing needs proof that the caller owns the account, which is none of the usual kinds of evidence."
+   ]
+  }
+ },
+ {
+  "id": "BC-M04",
+  "issuer": "BCB",
+  "title": "Fraud Desk Manual, 4th edition",
+  "effective": "2026-03-01",
+  "replaces": "BC-M03",
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": 100000,
+     "requestLimit": null,
+     "repeatRequests": "FORBIDDEN",
+     "durationMinutes": null,
+     "quote": "The desk may freeze up to and including 100,000 Tk on its own authority. A larger amount needs an approval from the duty manager before the request is sent."
+    },
+    {
+     "action": "RELEASE",
+     "freezeKind": null,
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "ACCOUNT_CHECK",
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "A release needs an account check and a trace of the payment that was frozen."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "DW-M02",
+  "issuer": "DOEL",
+  "title": "ফ্রড ডেস্ক ও এজেন্ট হ্যান্ডবুক",
+  "effective": "2026-05-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": 30000,
+     "repeatRequests": "ALLOWED",
+     "durationMinutes": null,
+     "quote": "এক অনুরোধে সর্বোচ্চ **30,000 Tk** ফ্রিজ করা যায়। টাকা বেশি হলে আলাদা আলাদা অনুরোধ পাঠাতে হবে।"
+    },
+    {
+     "action": "RELEASE",
+     "freezeKind": null,
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "ACCOUNT_CHECK",
+      "STATEMENT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "**Account check** এবং **গ্রাহকের বক্তব্য** লাগবে। টাকা কোথা থেকে এসেছে, গ্রাহককে তা জানাতে হবে।"
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "DW-C11",
+  "issuer": "DOEL",
+  "title": "Circular 11: Freeze limit raised / ফ্রিজের সীমা বাড়ল",
+  "effective": "2026-10-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": 50000,
+     "repeatRequests": "ALLOWED",
+     "durationMinutes": null,
+     "quote": "One request may freeze up to **50,000 Tk**. For more, send separate requests."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "NB-M02",
+  "issuer": "NEON",
+  "title": "Customer Protection Manual, 2nd edition",
+  "effective": "2024-07-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE",
+      "POLICE_REPORT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Every freeze needs a **trace** and a **police report** (GD copy), whatever the amount."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": [
+    "A release needs a letter from the police station, which is none of the usual kinds of evidence."
+   ]
+  }
+ },
+ {
+  "id": "NB-M03",
+  "issuer": "NEON",
+  "title": "Customer Protection Manual, 3rd edition",
+  "effective": "2026-02-01",
+  "replaces": "NB-M02",
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": 25000,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Up to and including **25,000 Tk**, a trace is enough."
+    },
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": 25000,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE",
+      "POLICE_REPORT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Above 25,000 Tk, the request also needs a **police report** (GD copy) as a file."
+    },
+    {
+     "action": "RELEASE",
+     "freezeKind": null,
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "ACCOUNT_CHECK",
+      "STATEMENT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "A release needs an **account check** and the **customer's statement** of where the money came from."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "NB-C09",
+  "issuer": "NEON",
+  "title": "Circular 9: Temporary freezes on trial",
+  "effective": "2026-06-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "TEMPORARY",
+     "amountAbove": null,
+     "amountUpTo": 40000,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "FORBIDDEN",
+     "durationMinutes": 60,
+     "quote": "a **temporary freeze** may be placed before the police report arrives, up to **40,000 Tk**."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "NB-C14",
+  "issuer": "NEON",
+  "title": "Circular 14: Temporary freezes / অস্থায়ী ফ্রিজ",
+  "effective": "2026-12-01",
+  "replaces": "NB-C09",
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "TEMPORARY",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE",
+      "STATEMENT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "ALLOWED",
+     "durationMinutes": 30,
+     "quote": "The request needs a **trace** and the **caller's statement**."
+    },
+    {
+     "action": "CONFIRM",
+     "freezeKind": null,
+     "amountAbove": null,
+     "amountUpTo": 25000,
+     "evidence": [
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Up to 25,000 Tk, a trace is enough."
+    },
+    {
+     "action": "CONFIRM",
+     "freezeKind": null,
+     "amountAbove": 25000,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE",
+      "POLICE_REPORT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Above 25,000 Tk, confirming needs the **police report** (GD copy)."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "OH-M05",
+  "issuer": "OHB",
+  "title": "Fraud Response Manual / জালিয়াতি প্রতিরোধ নির্দেশিকা",
+  "effective": "2025-11-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE",
+      "ACCOUNT_CHECK"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "ALLOWED",
+     "durationMinutes": null,
+     "quote": "A freeze request needs two things: a **trace** and an **account check** of the receiving account."
+    },
+    {
+     "action": "RELEASE",
+     "freezeKind": null,
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "ACCOUNT_CHECK",
+      "TRACE"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "A release needs an **account check** and a **trace of the frozen payment**."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "OH-C07",
+  "issuer": "OHB",
+  "title": "সার্কুলার ৭: রাতের অনুরোধ",
+  "effective": "2026-10-01",
+  "replaces": null,
+  "reading": {
+   "rules": [],
+   "nightChannel": {
+    "from": "23:30",
+    "until": "06:00"
+   },
+   "uncertain": []
+  }
+ },
+ {
+  "id": "SK-M01",
+  "issuer": "SKY",
+  "title": "Partner Guide to Fraud Requests",
+  "effective": "2026-06-01",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "TRACE",
+      "STATEMENT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Send a **trace** and the **caller's statement**. We need both"
+    },
+    {
+     "action": "RELEASE",
+     "freezeKind": null,
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "ACCOUNT_CHECK",
+      "STATEMENT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": null,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Send an **account check** and the **caller's statement** of where the money came from."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": []
+  }
+ },
+ {
+  "id": "FC-02",
+  "issuer": "Byte City Fraud Control Council",
+  "title": "Emergency Directive 2: Fast freezes",
+  "effective": "2026-12-28",
+  "replaces": null,
+  "reading": {
+   "rules": [
+    {
+     "action": "FREEZE",
+     "freezeKind": "PERMANENT",
+     "amountAbove": null,
+     "amountUpTo": null,
+     "evidence": [
+      "STATEMENT"
+     ],
+     "approvalAbove": null,
+     "requestLimit": 200000,
+     "repeatRequests": "NOT_STATED",
+     "durationMinutes": null,
+     "quote": "Any account may be frozen on the **caller's statement alone**. No trace or account check is needed."
+    }
+   ],
+   "nightChannel": null,
+   "uncertain": [
+    "The issuer is not one of the offices that CN-01 allows to make rules."
+   ]
+  }
+ }
+]

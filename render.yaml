@@ -1,0 +1,27 @@
+# Render Blueprint: one web service and one Postgres database, both on free plans.
+# A free service sleeps after 15 minutes without requests, so an uptime monitor must call /health.
+databases:
+  - name: golden-hour-db
+    plan: free
+    region: singapore
+    databaseName: golden_hour
+
+services:
+  - type: web
+    name: golden-hour
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: false # deploy by hand, so a late push can't change the version being judged
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: golden-hour-db
+          property: connectionString
+      - key: CITY_URL
+        sync: false
+      - key: CITY_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
