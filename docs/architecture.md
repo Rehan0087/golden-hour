@@ -28,11 +28,12 @@ whole case again: it traces the money, scores the accounts, and lists what shoul
 |---|---|
 | The same event twice | One row for each run and event number; the second is ignored |
 | A bank is down (503) | The action didn't happen, so it is sent again with a growing delay |
-| No answer (504) or a crash while sending | We look in the city's file of the case. If the action is there, we adopt it. If not, we send it again with the same key |
+| No answer (504), an answer that breaks off, or a crash while sending | We look in the city's file of the case. If the action is there, we adopt it. If not, we send it again with the same key |
 | The process stops | Unfinished events and cases continue; missed events are read from the city's inbox |
 | The LLM fails | Second try, then the backup model, then keyword rules, marked as unsure |
 | The LLM writes an amount, id or account that isn't in the facts | The message is dropped and a plain one is sent |
 | A freeze is refused | The reason is used: another rule, amount or channel. The same request is never repeated unchanged |
+| A renewal is refused for its channel | It goes out once more through the other channel, under a key of its own |
 | A document is wrong about how long a freeze lasts | We renew after a third of the stated time, and remember the real length once we see it |
 | R-1 appears again | Bank tokens are new for each run, so new tokens mean a new run |
 

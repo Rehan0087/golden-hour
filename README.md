@@ -48,5 +48,6 @@ Rule changes during a run are read live and count for that run only.
 ## Check it
 
 `npm run typecheck` and `npm test` (needs the local database; it uses its own `golden_hour_test...` databases).
+GitHub runs both, and the web build, on every push (`.github/workflows/check.yml`).
 
 `npm run show-cases -w apps/server -- R-7` prints every case of a run: each step, the reasons, and what was unsure.
