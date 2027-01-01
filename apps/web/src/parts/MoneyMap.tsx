@@ -1,5 +1,5 @@
 import type { CaseView } from '../api.ts';
-import { clock, taka } from '../format.ts';
+import { clock, groupBy, taka } from '../format.ts';
 
 const BOX = { width: 168, height: 74 }, GAP = { x: 96, y: 26 };
 
@@ -16,12 +16,12 @@ export function MoneyMap({ view }: { view: CaseView }) {
   for (let pass = 0; pass < nodes.length; pass++) {
     for (const link of links) if (depth.get(link.from)! >= 0 && depth.get(link.to) === -1) depth.set(link.to, depth.get(link.from)! + 1);
   }
-  const columns = Map.groupBy(nodes, (node) => Math.max(0, depth.get(node.key)!));
+  const columns = groupBy(nodes, (node) => Math.max(0, depth.get(node.key)!));
   const hasLoopBack = links.some((link) => Math.max(0, depth.get(link.to)!) <= Math.max(0, depth.get(link.from)!));
-  const padTop = hasLoopBack ? 48 : 8;
+  const padTop = 8, padBottom = hasLoopBack ? 48 : 12;
   const tallest = Math.max(...[...columns.values()].map((column) => column.length));
   const bodyHeight = tallest * (BOX.height + GAP.y) - GAP.y;
-  const height = padTop + bodyHeight + 12;
+  const height = padTop + bodyHeight + padBottom;
   const place = new Map([...columns].flatMap(([column, members]) => members.map((node, row) => {
     const offset = padTop + (bodyHeight - members.length * (BOX.height + GAP.y) + GAP.y) / 2;
     return [node.key, { x: 8 + column * (BOX.width + GAP.x), y: offset + row * (BOX.height + GAP.y) }] as const;
@@ -31,9 +31,9 @@ export function MoneyMap({ view }: { view: CaseView }) {
 
   return (
     <div className="map-scroll" tabIndex={0} role="img" aria-label={links.map((link) => `${taka(link.amount)} from ${nameOf(link.from)} to ${nameOf(link.to)}`).join('; ')}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width, maxWidth: width > 900 ? 'none' : '100%' }}>
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width, maxWidth: '100%', minWidth: Math.round(width * 0.8) }}>
         <defs>
-          <marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M1 1.5 L9 5 L1 8.5 z" className="map-arrow" />
           </marker>
           {nodes.map((node) => (
@@ -52,14 +52,17 @@ export function MoneyMap({ view }: { view: CaseView }) {
               <text x={middle} y={(y1 + y2) / 2 + 4} className="at">{clock(link.at)}</text>
             </g>;
           }
-          // Back-edges (cycles) and same-column hops arc cleanly above the cards instead of crossing through them.
-          const x1 = a.x + BOX.width / 2, y1 = a.y, x2 = b.x + BOX.width / 2, y2 = b.y - 4;
-          const apexY = Math.min(a.y, b.y) - 34;
-          const midX = (x1 + x2) / 2;
+          // Money that goes back leaves on the left and passes below the cards. Within one column it stays in the gap on the right.
+          const isBack = b.x < a.x;
+          const low = Math.max(a.y, b.y) + BOX.height + 40, right = a.x + BOX.width + 56;
+          const [p0, p1, p2, p3] = isBack
+            ? [[a.x, a.y + BOX.height - 14], [a.x - 50, low], [b.x + BOX.width / 2, low], [b.x + BOX.width / 2, b.y + BOX.height + 4]] as const
+            : [[a.x + BOX.width, a.y + BOX.height / 2], [right, a.y + BOX.height / 2], [right, b.y + BOX.height / 2], [b.x + BOX.width + 4, b.y + BOX.height / 2]] as const;
+          const middle = (axis: 0 | 1) => (p0[axis] + 3 * p1[axis] + 3 * p2[axis] + p3[axis]) / 8;
           return <g key={`${link.from}-${link.to}`} className="map-link loop">
-            <path d={`M${x1} ${y1} C${x1} ${apexY} ${x2} ${apexY} ${x2} ${y2}`} strokeWidth={strokeWidth} markerEnd="url(#map-arrow)" />
-            <text x={midX} y={apexY + 4}>{link.amount.toLocaleString('en-IN')}</text>
-            <text x={midX} y={apexY + 18} className="at">{clock(link.at)}</text>
+            <path d={`M${p0} C${p1} ${p2} ${p3}`} strokeWidth={strokeWidth} markerEnd="url(#map-arrow)" />
+            <text x={middle(0)} y={middle(1) - 2}>{link.amount.toLocaleString('en-IN')}</text>
+            <text x={middle(0)} y={middle(1) + 12} className="at">{clock(link.at)}</text>
           </g>;
         })}
         {nodes.map((node) => {

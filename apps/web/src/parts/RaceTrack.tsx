@@ -1,5 +1,5 @@
 import type { CaseView } from '../api.ts';
-import { clock, minutesBetween, taka } from '../format.ts';
+import { clock, groupBy, minutesBetween, taka } from '../format.ts';
 
 interface Mark {
   at: string;
@@ -52,7 +52,7 @@ function Point({ x, y, textY, alignEnd, mark, lane }: { x: number; y: number; te
 
 /** Marks of one kind in the same minute become one, so that a split theft stays readable. */
 function group(marks: Mark[]): Mark[] {
-  const groups = Map.groupBy(marks, (mark) => `${mark.kind} ${clock(mark.at)} ${mark.label}`);
+  const groups = groupBy(marks, (mark) => `${mark.kind} ${clock(mark.at)} ${mark.label}`);
   return [...groups.values()].map((same) => ({ ...same[0]!, label: same.length > 1 ? `${same[0]!.label} (${same.length} times)` : same[0]!.label }));
 }
 

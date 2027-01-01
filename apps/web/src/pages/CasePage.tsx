@@ -1,18 +1,20 @@
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
-import { useApi, type CaseView, type User } from '../api.ts';
-import { clock, DECISIONS, minutesBetween, taka, usd } from '../format.ts';
+import { useApi, useTitle, type CaseView, type User } from '../api.ts';
+import { clock, DECISIONS, minutesBetween, taka, usd, words } from '../format.ts';
 import { CorrectionForm } from '../parts/CorrectionForm.tsx';
 import { Estimate, Evidence } from '../parts/Evidence.tsx';
 import { MoneyMap } from '../parts/MoneyMap.tsx';
 import { RaceTrack } from '../parts/RaceTrack.tsx';
 import { CaseStatus, Loading, Stale } from '../parts/Status.tsx';
 
-const STEP_NAMES: Record<string, string> = { MESSAGE: 'Message', INVESTIGATION: 'Looked at the records', ACTION: 'Requested', RESULT: 'Result', TRANSFER: 'Money moved', RULE: 'Rule changed', SUPERSEDED: 'Superseded', CLOSED: 'Closed' };
-const ACTION_STATE: Record<string, string> = { PLANNED: 'Queued', SENDING: 'Sending', UNKNOWN: 'Uncertain (reconciling)', STARTED: 'Pending bank', DONE: 'Completed', FAILED: 'Terminally refused', SUPERSEDED: 'Superseded' };
+const STEP_NAMES: Record<string, string> = { MESSAGE: 'Message', INVESTIGATION: 'Looked at the records', ACTION: 'Requested', RESULT: 'Result', TRANSFER: 'Money moved', RULE: 'Rule changed', SUPERSEDED: 'Replaced', CLOSED: 'Closed' };
+const ACTION_NAMES: Record<string, string> = { ASK_CALLER: 'Question to the caller', WATCH_ACCOUNT: 'Watch an account', REQUEST_FREEZE: 'Freeze request', CONFIRM_FREEZE: 'Make a freeze permanent', RELEASE_FREEZE: 'Lift a freeze', ESCALATE: 'Request for approval', LIST_REQUESTS: 'Check earlier requests' };
+const ACTION_STATE: Record<string, string> = { PLANNED: 'Queued', SENDING: 'Sending', UNKNOWN: 'No answer, checking', STARTED: 'Waiting for the bank', DONE: 'Completed', FAILED: 'Refused', SUPERSEDED: 'Replaced' };
 
 export function CasePage({ id, user }: { id: string; user: User }) {
   const { data: view, error, reload } = useApi<CaseView>(`/cases/${id}`, 4_000);
+  useTitle(view ? `${view.kind === 'THEFT' ? 'Theft' : 'Release request'}${view.customer ? `, ${view.customer}` : ''} (${view.run})` : 'Case');
   if (!view) return <Loading error={error} />;
   const isTheft = view.kind === 'THEFT';
 
@@ -68,12 +70,12 @@ export function CasePage({ id, user }: { id: string; user: User }) {
           {view.freezes.length > 0 && <Section title="Freezes">
             <ul className="plain">{view.freezes.map((freeze) => <li key={freeze.freezeId}><b className="ice">{taka(freeze.amount)}</b> in <code>{freeze.accountId}</code><br />{freeze.kind === 'PERMANENT' ? 'For good' : `Temporary${freeze.expiresAt ? `, until about ${clock(freeze.expiresAt)}` : ''}`}, {freeze.status.toLowerCase().replace('_', ' ')}, under <Link href={`/documents/${freeze.basis}`}>{freeze.basis}</Link></li>)}</ul>
           </Section>}
-          {view.actions.length > 0 && <Section title="Action states">
+          {view.actions.length > 0 && <Section title="What we asked for">
             <ul className="plain">{view.actions.map((action) => {
-              const label = action.status === 'DONE' && action.resultStatus ? action.resultStatus.toLowerCase() : (ACTION_STATE[action.status] ?? action.status);
+              const label = action.status === 'DONE' && action.resultStatus ? words(action.resultStatus) : (ACTION_STATE[action.status] ?? action.status);
               const tone = action.resultStatus === 'ACCEPTED' || action.resultStatus === 'APPROVED' ? 'frozen' : action.status === 'FAILED' || action.resultStatus === 'REJECTED' || action.resultStatus === 'REFUSED' ? 'moving' : '';
-              return <li key={action.key}><code>{action.key}</code> <span className={`tag ${tone}`}>{label}</span>
-                {(action.supersededReason || action.reason || action.error) && <small><br />{action.supersededReason ?? action.reason ?? action.error}</small>}</li>;
+              return <li key={action.key}><span className="split"><b>{ACTION_NAMES[action.type] ?? words(action.type)}</b><span className={`tag ${tone}`}>{label}</span></span><code>{action.key}</code>
+                {(action.supersededReason || action.reason || action.error) && <small><br />{words(action.supersededReason ?? action.reason ?? action.error ?? '')}</small>}</li>;
             })}</ul>
           </Section>}
           {view.linked.length > 0 && <Section title="Linked cases">

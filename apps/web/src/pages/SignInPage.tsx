@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { api, type User } from '../api.ts';
+import { api, ApiError, useTitle, type User } from '../api.ts';
 
 const BANKS = { BCB: 'Byte City Bank', DOEL: 'Doel Wallet', NEON: 'Neon Bank', OHB: 'Old Harbour Bank', SKY: 'Skyline Bank' };
 
 export function SignInPage({ onSignedIn }: { onSignedIn: (user: User) => void }) {
+  useTitle('Sign in');
   const [isNew, setIsNew] = useState(false);
   const [problem, setProblem] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -17,7 +18,9 @@ export function SignInPage({ onSignedIn }: { onSignedIn: (user: User) => void })
       if (isNew) await api('/signup', 'POST', form);
       onSignedIn(await api<User>('/login', 'POST', { email: form.email, password: form.password }));
     } catch (error) {
-      setProblem((error as Error).message);
+      // The server never says that an email is taken, so a new sign-up that can't sign in gets a hint here.
+      const mayExist = isNew && error instanceof ApiError && error.status === 401;
+      setProblem(mayExist ? 'We could not sign you in. If you already have an account, choose "I already have an account".' : (error as Error).message);
       setIsBusy(false);
     }
   };

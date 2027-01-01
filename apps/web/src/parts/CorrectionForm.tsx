@@ -12,13 +12,16 @@ interface Props {
 export function CorrectionForm({ caseUid, accountId, correction, onSaved }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [problem, setProblem] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setIsBusy(true);
     try {
       await api(`/cases/${caseUid}/corrections`, 'POST', { accountId, ...Object.fromEntries(new FormData(event.currentTarget)) });
       setIsOpen(false);
+      setProblem('');
       onSaved();
-    } catch (error) { setProblem((error as Error).message); }
+    } catch (error) { setProblem((error as Error).message); } finally { setIsBusy(false); }
   };
 
   if (correction && !isOpen) {
@@ -33,7 +36,7 @@ export function CorrectionForm({ caseUid, accountId, correction, onSaved }: Prop
       <label>How do you know?<textarea name="reason" required minLength={5} maxLength={500} rows={2} defaultValue={correction?.reason} /></label>
       <p className="hint">The service uses this in later cases with similar evidence, and shows it there.</p>
       {problem && <p className="problem" role="alert">{problem}</p>}
-      <div className="row"><button>Save correction</button><button type="button" className="quiet" onClick={() => setIsOpen(false)}>Cancel</button></div>
+      <div className="row"><button disabled={isBusy}>Save correction</button><button type="button" className="quiet" onClick={() => setIsOpen(false)}>Cancel</button></div>
     </form>
   );
 }

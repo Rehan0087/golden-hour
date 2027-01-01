@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'wouter';
-import { useApi, type CaseSummary, type User } from '../api.ts';
+import { useApi, useTitle, type CaseSummary, type User } from '../api.ts';
 import { clock, taka, usd } from '../format.ts';
 import { CaseStatus, Loading, Stale } from '../parts/Status.tsx';
 
@@ -22,11 +22,13 @@ interface PagedCases {
 const PAGE_SIZE = 50;
 
 export function CasesPage({ user }: { user: User }) {
+  useTitle('Cases');
   const [offset, setOffset] = useState(0);
   const { data: page, error } = useApi<PagedCases>(`/cases?paged=1&limit=${PAGE_SIZE}&offset=${offset}`, 4_000);
   const [filter, setFilter] = useState<keyof typeof FILTERS>('all');
   const [runFilter, setRunFilter] = useState('ALL');
   const [kindFilter, setKindFilter] = useState<'ALL' | 'THEFT' | 'RELEASE'>('ALL');
+  const turnTo = (next: number) => { setOffset(next); setRunFilter('ALL'); };
   const data = page?.items ?? null;
   const runs = useMemo(() => [...new Set((data ?? []).map((item) => item.run))], [data]);
   const scoped = useMemo(() => (data ?? []).filter((item) =>
@@ -43,7 +45,7 @@ export function CasesPage({ user }: { user: User }) {
     <>
       <header className="page-head">
         <h1>{atRisk ? <><em className="ember">{taka(atRisk)}</em> can still get away</> : 'No stolen money is on the move'}</h1>
-        <p>{user.bank ? `Cases that involve ${user.bankName}. The service handles them by itself; nothing here waits for you.` : 'Cases across all banks.'}</p>
+        <p>{user.bank ? `Cases that involve ${user.bankName}. The service handles them by itself; nothing here waits for you.` : 'Cases across all banks.'}{page.total > PAGE_SIZE && ' The amount above and the filters cover this page of the list.'}</p>
       </header>
       <Stale error={error} />
       <div className="filters" role="group" aria-label="Show">
@@ -63,17 +65,17 @@ export function CasesPage({ user }: { user: User }) {
         </select>
       </div>
       {!shown.length ? <p className="empty">{page.total ? 'No case fits this filter on this page.' : 'No cases yet. They appear here as soon as customers write.'}</p> : (
-        <div className="table-wrap"><table>
+        <div className="table-wrap"><table className="stack">
           <thead><tr><th>Case</th><th>Victim's or holder's bank</th><th className="num">Reported</th><th className="num">Frozen</th><th>Status</th><th className="num">AI cost</th></tr></thead>
           <tbody>{shown.map((item) => (
             <tr key={item.caseUid} className={item.isUrgent ? 'is-urgent' : ''}>
               <td><Link href={`/cases/${item.caseUid}`}>{item.kind === 'THEFT' ? 'Theft' : 'Release request'}{item.customer ? `, ${item.customer}` : ''}</Link>
                 <small>{item.run} at {clock(item.openedAt)}{item.unsure.length > 0 && <span className="unsure" title={item.unsure.join('. ')}> Unsure: {item.unsure[0]}</span>}</small></td>
-              <td>{item.homeBank}</td>
-              <td className="num">{taka(item.kind === 'THEFT' ? item.lost : item.underReview)}</td>
-              <td className="num">{item.frozen ? <b className="ice">{taka(item.frozen)}</b> : '–'}</td>
-              <td><CaseStatus item={item} /></td>
-              <td className="num">{usd(item.cost)}</td>
+              <td data-label="Bank">{item.homeBank}</td>
+              <td className="num" data-label="Reported">{taka(item.kind === 'THEFT' ? item.lost : item.underReview)}</td>
+              <td className="num" data-label="Frozen">{item.frozen ? <b className="ice">{taka(item.frozen)}</b> : '–'}</td>
+              <td data-label="Status"><CaseStatus item={item} /></td>
+              <td className="num" data-label="AI cost">{usd(item.cost)}</td>
             </tr>))}</tbody>
         </table></div>
       )}
@@ -81,8 +83,8 @@ export function CasesPage({ user }: { user: User }) {
         <nav className="pager" aria-label="Cases pages">
           <span>Showing {from}–{to} of {page.total} cases</span>
           <div className="row">
-            <button className="quiet" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</button>
-            <button className="quiet" disabled={!page.hasMore} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button>
+            <button className="quiet" disabled={offset === 0} onClick={() => turnTo(Math.max(0, offset - PAGE_SIZE))}>Previous</button>
+            <button className="quiet" disabled={!page.hasMore} onClick={() => turnTo(offset + PAGE_SIZE)}>Next</button>
           </div>
         </nav>
       )}

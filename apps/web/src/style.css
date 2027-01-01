@@ -130,3 +130,19 @@ pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; } details p
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 .gate:has(> :only-child) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .table-wrap table { min-width: 40rem; }
+
+/* Money and buttons stay in one piece. */
+td.num, td button { white-space: nowrap; }
+.table-wrap { position: relative; } .part .table-wrap { border-radius: 0; } .part .table-wrap table { min-width: 31rem; } .part .table-wrap :is(th, td) { padding-inline: 0.5rem; }
+main :is(h2, h3) { overflow-wrap: anywhere; }
+
+/* On a phone, each row of a long table becomes a card of its own, so nothing has to be scrolled sideways. */
+@media (max-width: 40rem) {
+  .nav-links { flex-wrap: wrap; overflow: visible; } .nav-links a { padding-inline: 0.55rem; }
+  .table-wrap table.stack { min-width: 0; } .stack, .stack tbody, .stack tr, .stack td { display: block; }
+  .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack tr { padding: 0.8rem 1rem; } .stack td { padding: 0.15rem 0; } .stack td.num { text-align: left; }
+  .stack td[data-label] { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: baseline; } .stack td[data-label] > * { justify-self: start; }
+  .stack td[data-label]::before { content: attr(data-label); color: var(--slate); font-size: 0.9rem; }
+  .evidence .against, .evidence .for { width: 3rem; } .evidence td:last-child, .evidence th:last-child { padding-left: 0.6rem; }
+}

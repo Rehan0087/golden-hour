@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
-import { api, type User } from './api.ts';
+import { api, ApiError, type User } from './api.ts';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { CasePage } from './pages/CasePage.tsx';
 import { CasesPage } from './pages/CasesPage.tsx';
@@ -8,17 +8,32 @@ import { DocumentsPage } from './pages/DocumentsPage.tsx';
 import { FreezesPage } from './pages/FreezesPage.tsx';
 import { NoticesPage } from './pages/NoticesPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
+import { ErrorBoundary } from './parts/ErrorBoundary.tsx';
 
 export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const refresh = useCallback(() => api<User>('/me').then(setUser, () => setUser(null)), []);
+  const [problem, setProblem] = useState('');
+  const [location] = useLocation();
+  // Only a 401 means "signed out". After a short outage, such as a restart, the session still works.
+  const refresh = useCallback(() => api<User>('/me').then((found) => { setUser(found); setProblem(''); }, (error: Error) => {
+    if (error instanceof ApiError && error.status === 401) setUser(null);
+    else setProblem(error.message);
+  }), []);
   useEffect(() => {
     void refresh();
     window.addEventListener('access-changed', refresh);
     return () => window.removeEventListener('access-changed', refresh);
   }, [refresh]);
 
-  if (user === undefined) return <p className="loading">Opening…</p>;
+  useEffect(() => {
+    if (!problem) return;
+    const timer = setInterval(() => void refresh(), 5_000);
+    return () => clearInterval(timer);
+  }, [problem, refresh]);
+
+  if (user === undefined) return problem
+    ? <div className="gate"><section className="gate-card"><h1>Golden Hour can't be reached</h1><p role="alert">{problem} We try again every few seconds.</p><button onClick={() => void refresh()}>Try now</button></section></div>
+    : <p className="loading">Opening…</p>;
   if (user === null) return <SignInPage onSignedIn={setUser} />;
   const signOut = () => api('/logout', 'POST').finally(() => setUser(null));
   if (user.access !== 'OPEN') return <ClosedPortal user={user} onCheck={refresh} onSignOut={signOut} />;
@@ -27,7 +42,7 @@ export function App() {
     <div className="shell">
       <Sidebar user={user} onSignOut={signOut} />
       <main>
-        <Switch>
+        <ErrorBoundary resetKey={location}><Switch>
           {user.role === 'ADMIN' && <Route path="/"><AdminPage /></Route>}
           <Route path="/cases"><CasesPage user={user} /></Route>
           <Route path="/cases/:id">{({ id }) => <CasePage id={id} user={user} />}</Route>
@@ -35,7 +50,7 @@ export function App() {
           <Route path="/documents/:id?">{({ id }) => <DocumentsPage id={id} user={user} />}</Route>
           {user.role === 'OFFICER' && <Route path="/notices"><NoticesPage /></Route>}
           <Route><Redirect to={user.role === 'ADMIN' ? '/' : '/cases'} /></Route>
-        </Switch>
+        </Switch></ErrorBoundary>
       </main>
     </div>
   );

@@ -31,6 +31,14 @@ export async function api<T>(path: string, method = 'GET', body?: object, signal
   return answer as T;
 }
 
+/** Names the browser tab, so that several open cases can be told apart. */
+export function useTitle(title: string | undefined) {
+  useEffect(() => {
+    if (title) document.title = `${title} · Golden Hour`;
+    return () => { document.title = 'Golden Hour'; };
+  }, [title]);
+}
+
 /** Loads data and keeps it fresh without overlapping slow requests or letting stale route responses overwrite current state. */
 export function useApi<T>(path: string, refreshMs = 0) {
   const [data, setData] = useState<T | null>(null);
