@@ -224,8 +224,12 @@ function renew(
     ...(channel && { channel }),
   };
   if (earlier.some((action) => isTerminallyRefused(action) && sameActionRequest(action.request, request))) return [];
+  // A refused renewal may go out again in another form, so it needs a key of its own. An accepted one keeps the key and isn't repeated.
+  const base = `renew:${freeze.freeze_id}:${freeze.expires_at.slice(11, 16)}`;
+  const tried = earlier.filter((action) => action.key === base || action.key.startsWith(`${base}:`));
+  const key = tried.length && tried.every(isTerminallyRefused) ? `${base}:${tried.length + 1}` : base;
   return [{
-    key: `renew:${freeze.freeze_id}:${freeze.expires_at.slice(11, 16)}`, why: `It ends at ${freeze.expires_at.slice(11, 16)} and can't be confirmed yet`,
+    key, why: `It ends at ${freeze.expires_at.slice(11, 16)} and can't be confirmed yet`,
     request,
   }];
 }

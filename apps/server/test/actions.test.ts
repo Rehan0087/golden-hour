@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
 import type { FastifyBaseLogger } from 'fastify';
 import pg from 'pg';
@@ -54,6 +56,21 @@ test('no answer, and the bank never got it: it is sent again with the same key',
   const action = await send();
   assert.deepEqual([action.status, action.tries], ['STARTED', 2]);
   assert.equal(city.started[0], (await db.query('SELECT action_uid FROM actions')).rows[0].action_uid);
+});
+
+test('an answer that breaks off counts as unknown, so the action is not stuck', async () => {
+  const broken = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
+    response.write('{"action_id":', () => response.destroy());
+  });
+  await new Promise<void>((ready) => broken.listen(0, '127.0.0.1', ready));
+  const url = `http://127.0.0.1:${(broken.address() as AddressInfo).port}`;
+  try {
+    await new ActionSender(db, new CityClient(url, 'key'), quiet).sendPlanned(caseUid, { runId: 'R-1', cityCaseId: 'K-1' }).catch(() => undefined);
+  } finally {
+    broken.close();
+  }
+  assert.equal((await db.query('SELECT status FROM actions')).rows[0].status, 'UNKNOWN');
 });
 
 test('a crash while sending counts as unknown, so the next start looks before it sends', async () => {

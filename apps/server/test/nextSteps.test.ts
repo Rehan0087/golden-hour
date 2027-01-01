@@ -66,6 +66,19 @@ test('a temporary freeze is confirmed with a matching police report, and renewed
   assert.ok(!keys({ ...f, files: wrong }, frozen, CONFIRM).some((key) => key.startsWith('confirm')), 'the amount must match');
 });
 
+test('a renewal refused for its channel is sent again through the other one, once', () => {
+  const late = '2027-01-01T23:20:00+06:00';
+  const original = done('freeze:NB-2000:1:1', freezeRequest, { status: 'ACCEPTED', freeze_id: 'FZ-1' });
+  const first = done('renew:FZ-1:23:38', freezeRequest, { status: 'REJECTED', reason: 'WRONG_CHANNEL' });
+  const frozen = result([account({ decision: 'FROZEN', requests: [] })]);
+  const renewal = (actions: Action[]) => theftSteps(file({ freezes: [freeze()], actions }), frozen, CONFIRM, late).find(({ key }) => key.startsWith('renew'));
+  const second = renewal([original, first]);
+  assert.equal(second?.key, 'renew:FZ-1:23:38:2');
+  assert.equal((second.request as { channel?: string }).channel, 'NIGHT');
+  assert.equal(renewal([original, first, done(second.key, second.request, { status: 'REJECTED', reason: 'WRONG_CHANNEL' })]), undefined, 'both channels were refused');
+  assert.equal(renewal([original, first, done(second.key, second.request, { status: 'ACCEPTED', freeze_id: 'FZ-2' })]), undefined, 'an accepted renewal is not repeated');
+});
+
 test('a freeze whose rule changed is confirmed under the new rule', () => {
   const f = file({ freezes: [freeze({ kind: 'PERMANENT', status: 'UNDER_REVIEW', expires_at: null })], evidence: [{ ...report, evidence_id: 'ST-1', kind: 'STATEMENT', info: 'HOW_IT_HAPPENED' }] });
   assert.ok(keys(f, result([account({ decision: 'FROZEN', requests: [] })]), new Map([['FZ-1', [rule({ basis: 'DW-C12' })]]])).includes('confirm:FZ-1:1'));

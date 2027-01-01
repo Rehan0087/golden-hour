@@ -154,11 +154,12 @@ export class CityClient {
 
   private async file(limitedBy: string, path: string): Promise<Buffer> {
     const response = await this.fetchOk(limitedBy, 'GET', path);
-    return Buffer.from(await response.arrayBuffer());
+    return Buffer.from(await wholeBody(response.arrayBuffer()));
   }
 
   private async request<T>(limitedBy: string, method: 'GET' | 'POST', path: string, body?: object, priority = 0, headers: Record<string, string> = {}): Promise<T> {
-    return await (await this.fetchOk(limitedBy, method, path, body, priority, headers)).json() as T;
+    const response = await this.fetchOk(limitedBy, method, path, body, priority, headers);
+    return await wholeBody(response.json()) as T;
   }
 
   private async fetchOk(limitedBy: string, method: 'GET' | 'POST', path: string, body?: object, priority = 0, headers: Record<string, string> = {}): Promise<Response> {
@@ -189,6 +190,15 @@ export class CityClient {
     let limiter = this.limiters.get(name);
     if (!limiter) this.limiters.set(name, limiter = new RateLimiter(REQUESTS_PER_SECOND));
     return limiter;
+  }
+}
+
+/** An answer can also break off, or time out, after its headers. The request may have worked, so that counts as no answer. */
+async function wholeBody<T>(reading: Promise<T>): Promise<T> {
+  try {
+    return await reading;
+  } catch (error) {
+    throw new CityError('NO_ANSWER', error instanceof Error ? error.message : String(error), 'UNKNOWN');
   }
 }
 
