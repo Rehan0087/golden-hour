@@ -7,8 +7,8 @@ interface Mark {
   label: string;
 }
 
-const WIDTH = 1000, LEFT = 20, RIGHT = 150, ROW = 20;
-const LABEL_WIDTH = 6.6;
+const WIDTH = 1000, LEFT = 24, RIGHT = 40, ROW = 20;
+const LABEL_WIDTH = 7.2;
 
 /** One clock, two lanes: what the money did, and what we did. It shows who got there first. */
 export function RaceTrack({ view }: { view: CaseView }) {
@@ -19,9 +19,9 @@ export function RaceTrack({ view }: { view: CaseView }) {
   const start = times[0]!, length = Math.max(5, minutesBetween(start, times.at(-1)!));
   const x = (at: string) => LEFT + (minutesBetween(start, at) / length) * (WIDTH - LEFT - RIGHT);
   const ticks = Array.from({ length: 6 }, (_, index) => new Date(Date.parse(start) + 6 * 3_600_000 + (index / 5) * length * 60_000).toISOString());
-  const above = stagger(money, x), below = stagger(ours, x);
-  const top = 30 + Math.max(0, ...above) * ROW, LANE = { money: top, ours: top + 52 };
-  const height = LANE.ours + 36 + Math.max(0, ...below) * ROW;
+  const above = placeLabels(money, x), below = placeLabels(ours, x);
+  const top = 30 + Math.max(0, ...above.map((item) => item.row)) * ROW, LANE = { money: top, ours: top + 52 };
+  const height = LANE.ours + 36 + Math.max(0, ...below.map((item) => item.row)) * ROW;
 
   return (
     <figure className="race">
@@ -30,8 +30,8 @@ export function RaceTrack({ view }: { view: CaseView }) {
           {ticks.map((tick, index) => { const at = LEFT + (index / 5) * (WIDTH - LEFT - RIGHT); return <g key={tick}><line x1={at} x2={at} y1={LANE.money} y2={LANE.ours} className="race-tick" /><text x={at} y={(LANE.money + LANE.ours) / 2 + 4} className="race-time">{clock(tick)}</text></g>; })}
           <line x1={LEFT} x2={WIDTH - RIGHT} y1={LANE.money} y2={LANE.money} className="lane money" />
           <line x1={LEFT} x2={WIDTH - RIGHT} y1={LANE.ours} y2={LANE.ours} className="lane ours" />
-          {money.map((mark, index) => <Point key={`m${index}`} x={x(mark.at)} y={LANE.money} textY={LANE.money - 16 - above[index]! * ROW} mark={mark} lane="money" />)}
-          {ours.map((mark, index) => <Point key={`o${index}`} x={x(mark.at)} y={LANE.ours} textY={LANE.ours + 24 + below[index]! * ROW} mark={mark} lane="ours" />)}
+          {money.map((mark, index) => <Point key={`m${index}`} x={x(mark.at)} y={LANE.money} textY={LANE.money - 16 - above[index]!.row * ROW} alignEnd={above[index]!.alignEnd} mark={mark} lane="money" />)}
+          {ours.map((mark, index) => <Point key={`o${index}`} x={x(mark.at)} y={LANE.ours} textY={LANE.ours + 24 + below[index]!.row * ROW} alignEnd={below[index]!.alignEnd} mark={mark} lane="ours" />)}
         </svg>
       </div>
       <figcaption><span className="key money" />The money <span className="key ours" />Golden Hour</figcaption>
@@ -39,13 +39,13 @@ export function RaceTrack({ view }: { view: CaseView }) {
   );
 }
 
-function Point({ x, y, textY, mark, lane }: { x: number; y: number; textY: number; mark: Mark; lane: string }) {
+function Point({ x, y, textY, alignEnd, mark, lane }: { x: number; y: number; textY: number; alignEnd: boolean; mark: Mark; lane: string }) {
   const isUp = textY < y;
   return (
     <g className={`mark ${lane} ${mark.kind.toLowerCase()}`}>
       <line x1={x} x2={x} y1={y} y2={isUp ? textY + 4 : textY - 12} />
       <circle cx={x} cy={y} r={mark.kind === 'FROZEN' || mark.kind === 'CASH' ? 9 : 6} />
-      <text x={x + 5} y={textY}>{mark.label}</text>
+      <text x={alignEnd ? x - 6 : x + 6} y={textY} textAnchor={alignEnd ? 'end' : 'start'}>{mark.label}</text>
     </g>
   );
 }
@@ -57,17 +57,20 @@ function group(marks: Mark[]): Mark[] {
 }
 
 /**
- * Gives each label the nearest free row, so that labels close in time don't cover each other.
- * It goes from the last mark to the first: then no label's line has to cross another label.
+ * Places each label on the nearest free row without overlapping neighbours or clipping past the right edge.
+ * Marks near the right edge flip to end-aligned text so long labels stay inside the SVG.
  */
-function stagger(marks: Mark[], x: (at: string) => number): number[] {
-  const rowStarts: number[] = [];
-  const rows = [...marks].reverse().map((mark) => {
-    const from = x(mark.at), to = from + 14 + mark.label.length * LABEL_WIDTH;
-    const lowest = rowStarts.findLastIndex((start) => start < to) + 1;
-    rowStarts[lowest] = from;
-    rowStarts.length = lowest + 1;
-    return lowest;
+function placeLabels(marks: Mark[], x: (at: string) => number): { row: number; alignEnd: boolean }[] {
+  const rows: { from: number; to: number }[][] = [];
+  return marks.map((mark) => {
+    const pos = x(mark.at);
+    const width = 16 + mark.label.length * LABEL_WIDTH;
+    const alignEnd = pos + 6 + width > WIDTH - 12 && pos - 6 - width >= 8;
+    const from = alignEnd ? pos - 6 - width : pos + 6;
+    const to = alignEnd ? pos - 6 : pos + 6 + width;
+    let row = 0;
+    while (rows[row]?.some((other) => from < other.to && to > other.from)) row++;
+    (rows[row] ??= []).push({ from, to });
+    return { row, alignEnd };
   });
-  return rows.reverse();
 }

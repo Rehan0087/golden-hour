@@ -1,4 +1,5 @@
 import { bankOf } from '../city/records.ts';
+import { taka, type Signal } from '../decisions/signals.ts';
 import { findAccountIds, findTransferIds } from '../reading/extract.ts';
 import type { StoredCase } from './caseRecords.ts';
 
@@ -33,12 +34,15 @@ export function mayOpen(stored: StoredCase, viewer: Viewer): boolean {
   return viewer === null || involvedBanks(stored).has(viewer);
 }
 
-/** Replaces other banks' accounts, and transfers that don't touch the viewer's bank, with plain descriptions. */
-export function redact(text: string, viewer: Viewer, knownRefs: Set<string>): string {
+/** Replaces other banks' accounts, freeze ids, and transfers that don't touch the viewer's bank, with plain descriptions. */
+export function redact(text: string, viewer: Viewer, knownRefs: Set<string>, ownFreezeIds?: Set<string>): string {
   if (viewer === null) return text;
   let safe = text;
   for (const id of findAccountIds(text)) if (bankOf(id) !== viewer) safe = safe.replaceAll(id, `an account at ${bankName(bankOf(id))}`);
   for (const ref of findTransferIds(text)) if (!knownRefs.has(ref)) safe = safe.replaceAll(ref, 'another transfer');
+  if (ownFreezeIds) {
+    safe = safe.replace(/\bFZ-\d+\b/gi, (id) => (ownFreezeIds.has(id.toUpperCase()) ? id : 'a freeze at another bank'));
+  }
   return safe;
 }
 
@@ -80,30 +84,41 @@ export function caseSummary(stored: StoredCase, viewer: Viewer) {
   };
 }
 
-export function caseView(stored: StoredCase, viewer: Viewer, linked: StoredCase[]) {
+export function caseView(stored: StoredCase, viewer: Viewer, linked: StoredCase[], parent: StoredCase | null = null) {
   const { result } = stored;
   const home = homeBank(stored);
   const isHome = viewer === null || home === viewer;
   const isOwn = (accountId: string) => viewer === null || bankOf(accountId) === viewer;
   const refs = refsOf(stored, viewer);
-  const clean = (text: string) => redact(text, viewer, refs);
-  const signals = (list: { code: string; weight: number; text: string }[]) => list.map(({ code, weight, text }) => ({ code, weight, text: clean(text) }));
-
   const ownMessages = stored.messages.filter(({ message }) => viewer === null || message.bank === viewer);
   const freezes = ownFreezes(stored, viewer);
   const ownIds = new Set(freezes.map((freeze) => freeze.freezeId));
+  const clean = (text: string) => redact(text, viewer, refs, ownIds);
+  const signals = (list: { code: string; weight: number; text: string }[]) => list.map(({ code, weight, text }) => ({ code, weight, text: clean(text) }));
   const steps = stored.steps.filter((step) => isHome || concerns(step, viewer!, ownIds))
     .map((step) => ({ at: step.at, kind: step.kind, text: clean(!isHome && step.kind === 'CLOSED' ? `Closed as ${stored.outcome}` : step.text) }));
+  const actions = stored.actions
+    .filter((action) => actionConcernsViewer(action, viewer, isHome, ownIds))
+    .map((action) => ({
+      key: clean(action.key),
+      type: action.type,
+      status: action.status,
+      resultStatus: action.resultStatus,
+      reason: action.reason,
+      supersededReason: action.supersededReason ? clean(action.supersededReason) : null,
+      error: action.error ? clean(action.error) : null,
+    }));
 
   return {
     ...caseSummary(stored, viewer),
     homeBankId: home,
     endsAt: stored.run.endsAt,
-    messages: ownMessages.map(({ message, reply, method }) => ({ id: message.id, at: message.at, from: message.customer.name, text: message.text, files: message.attachments.map((file) => file.name), reply, readBy: method })),
+    parentCase: parent && mayOpen(parent, viewer) ? { caseUid: parent.caseUid, outcome: parent.outcome, run: parent.run.runId } : null,
+    messages: ownMessages.map(({ message, reply, method, givesOrders }) => ({ id: message.id, at: message.at, from: message.customer.name, text: message.text, files: message.attachments.map((file) => file.name), reply, readBy: method, givesOrders })),
     statements: isHome ? stored.evidence.filter((entry) => entry.text).map((entry) => ({ id: entry.id, asked: entry.info, text: entry.text })) : [],
     thefts: result?.kind === 'THEFT' && isHome ? result.thefts.map((theft) => ({ ref: theft.ref, at: theft.at, amount: theft.amount, from: theft.from, toBank: bankName(bankOf(theft.to)), estimate: theft.estimate, signals: signals(theft.signals) })) : [],
     accounts: result?.kind === 'THEFT' ? result.accounts.filter((account) => isOwn(account.accountId)).map((account) => ({
-      accountId: account.accountId, bank: bankName(account.bank), type: account.type, stolen: account.stolen, estimate: account.estimate, decision: account.decision,
+      accountId: account.accountId, bank: bankName(account.bank), type: account.type, isLimited: Boolean(account.isLimited), stolen: account.stolen, estimate: account.estimate, decision: account.decision,
       explanation: clean(account.explanation), signals: signals(account.signals), rule: ruleFor(stored, account.accountId) ?? (account.rule && { basis: account.rule.basis, quote: account.rule.quote }),
       missing: account.missing, correction: stored.corrections.find((entry) => entry.accountId === account.accountId) ?? null,
     })) : [],
@@ -112,6 +127,7 @@ export function caseView(stored: StoredCase, viewer: Viewer, linked: StoredCase[
       signals: signals(freeze.signals), rule: freeze.rule && { basis: freeze.rule.basis, quote: freeze.rule.quote }, correction: stored.corrections.find((entry) => entry.accountId === freeze.accountId) ?? null,
     })) : [],
     freezes,
+    actions,
     uncertain: (isHome ? result?.uncertain ?? [] : []).map(clean),
     steps,
     track: track(stored, viewer),
@@ -120,7 +136,7 @@ export function caseView(stored: StoredCase, viewer: Viewer, linked: StoredCase[
       caseUid: other.caseUid, lost: caseSummary(other, viewer).lost, homeBank: bankName(homeBank(other)), accounts: sharedAccounts(stored, other).filter(isOwn),
     })),
     messageToCaller: isHome ? stored.messageToCaller : null,
-    reportToBank: isHome && stored.reportToBank ? clean(stored.reportToBank) : null,
+    reportToBank: visibleBankReport(stored, viewer, isHome, clean),
     hidden: viewer === null ? [] : whatIsHidden(stored, viewer, isHome, stored.steps.length - steps.length),
   };
 }
@@ -136,6 +152,15 @@ export type CaseView = ReturnType<typeof caseView>;
 function ruleFor(stored: StoredCase, accountId: string): { basis: string; quote: string } | null {
   const basis = stored.freezes.findLast((freeze) => freeze.accountId === accountId)?.basis;
   return basis ? { basis, quote: stored.ruleQuotes.get(basis) ?? '' } : null;
+}
+
+function actionConcernsViewer(action: StoredCase['actions'][number], viewer: Viewer, isHome: boolean, ownFreezeIds: Set<string>): boolean {
+  if (viewer === null) return true;
+  const req = action.request;
+  if (req.type === 'ASK_CALLER' || req.type === 'LIST_REQUESTS') return isHome;
+  if ('account_id' in req) return bankOf(req.account_id) === viewer;
+  if ('freeze_id' in req) return ownFreezeIds.has(req.freeze_id);
+  return false;
 }
 
 function concerns(step: StoredCase['steps'][number], viewer: string, ownFreezeIds: Set<string>): boolean {
@@ -204,5 +229,44 @@ function whatIsHidden(stored: StoredCase, viewer: string, isHome: boolean, hidde
     ...(isHome ? [] : ["The victim's name, messages and statements are hidden. Only the victim's own bank may see them."]),
     ...(hiddenSteps ? [`${hiddenSteps} steps are hidden, because they are about other banks or the victim.`] : []),
   ];
+}
+
+/**
+ * Builds a viewer-scoped bank report for the portal so that the home bank sees its own customer's story,
+ * its own accounts/freezes, and cross-bank totals — never another bank's account history, signals, or freeze ids.
+ */
+function visibleBankReport(stored: StoredCase, viewer: Viewer, isHome: boolean, clean: (text: string) => string): string | null {
+  if (!isHome || !stored.reportToBank) return null;
+  if (viewer === null) return stored.reportToBank;
+  const { result } = stored;
+  if (!result) return clean(stored.reportToBank);
+  const reasons = (list: Signal[]) => list.filter((signal) => signal.code !== 'START').map((signal) => `  ${signal.weight > 0 ? 'For' : 'Against'}: ${clean(signal.text)}.`);
+  const lines = [`Outcome: ${stored.outcome}.`];
+  if (result.kind === 'THEFT') {
+    const lost = result.thefts.reduce((sum, theft) => sum + theft.amount, 0);
+    lines.push(result.thefts.length
+      ? clean(`Reported: ${taka(lost)} from ${result.sourceAccount} (${result.thefts.map((theft) => `${theft.ref} to ${theft.to}`).join(', ')}).`)
+      : 'No payment in the records fits the report.');
+    for (const theft of result.thefts) lines.push(`${theft.ref}, estimate that it was stolen: ${theft.estimate}.`, ...reasons(theft.signals));
+    for (const account of result.accounts.filter((entry) => entry.bank === viewer)) {
+      lines.push(`${account.accountId} (${account.bank}), estimate ${account.estimate}. ${clean(account.explanation)}.`, ...reasons(account.signals));
+    }
+    const otherBanks = [...new Set(result.accounts.map((account) => account.bank).filter((bank) => bank !== viewer))];
+    for (const bank of otherBanks) {
+      const reached = result.trace.flows.filter((flow) => bankOf(flow.to) === bank).reduce((sum, flow) => sum + flow.stolen, 0);
+      const frozen = stored.freezes.filter((freeze) => bankOf(freeze.accountId) === bank && ['STARTING', 'ACTIVE', 'UNDER_REVIEW'].includes(freeze.status)).reduce((sum, freeze) => sum + freeze.amount, 0);
+      lines.push(`${bankName(bank)}: ${taka(reached)} reached accounts there, ${taka(frozen)} frozen. Account history and freeze ids at other banks are hidden.`);
+    }
+    for (const freeze of ownFreezes(stored, viewer)) {
+      lines.push(`Freeze ${freeze.freezeId}: ${taka(freeze.amount)} in ${freeze.accountId}, ${freeze.kind.toLowerCase()}, ${freeze.status.toLowerCase()}, under ${freeze.basis}.`);
+    }
+    if (result.trace.cashedOut) lines.push(`${taka(result.trace.cashedOut)} was taken out as cash.`);
+  } else {
+    for (const freeze of result.freezes.filter((entry) => entry.bank === viewer)) {
+      lines.push(`Freeze ${freeze.freezeId} on ${freeze.accountId}, ${taka(freeze.amount)}: ${freeze.decision}, estimate that the money is honest: ${freeze.estimate}.`, ...reasons(freeze.signals));
+    }
+  }
+  if (result.uncertain.length) lines.push(`Unsure about: ${result.uncertain.map(clean).join('; ')}.`);
+  return lines.join('\n');
 }
 

@@ -34,7 +34,7 @@ export class Reader {
   }
 
   async file(runUid: string, fileId: string, pdf: Buffer): Promise<Read<FileReading>> {
-    const inside = await pdfText(pdf);
+    const inside = await pdfText(pdf).catch(() => null);
     const claims = await this.llm.ask({
       purpose: 'read file', runUid, sourceId: fileId, schema: FileClaimsSchema, instructions: READ_FILE,
       ...(inside ? { text: asData('file', hidePhoneNumbers(inside)) } : { text: 'Read the attached file.', pdf }),
@@ -47,11 +47,13 @@ export class Reader {
   }
 
   async document(runUid: string | null, document: Pick<CityDocument, 'id' | 'title'>, body: string | null, pdf?: Buffer): Promise<Read<RuleReading>> {
+    // Extract embedded text from PDFs first: cheaper, faster, and usable by keyword fallback if the LLM fails.
+    const textBody = body ?? (pdf ? await pdfText(pdf).catch(() => null) : null);
     const reading = await this.llm.ask({
       purpose: 'read bank document', runUid, sourceId: document.id, schema: RuleReadingSchema, instructions: READ_DOCUMENT,
-      ...(body ? { text: asData('document', `${document.title}\n\n${body}`) } : { text: 'Read the attached document.', pdf }),
+      ...(textBody ? { text: asData('document', `${document.title}\n\n${textBody}`) } : { text: 'Read the attached document.', pdf }),
     });
-    return reading ? { reading: withoutUnprovenRules(reading), method: 'LLM' } : { reading: readRulesByKeywords(document.title, body ?? ''), method: 'BASIC' };
+    return reading ? { reading: withoutUnprovenRules(reading), method: 'LLM' } : { reading: readRulesByKeywords(document.title, textBody ?? ''), method: 'BASIC' };
   }
 }
 

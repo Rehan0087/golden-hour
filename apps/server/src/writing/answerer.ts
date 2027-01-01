@@ -31,8 +31,28 @@ At most 4 short sentences. To thanks or greetings, answer briefly and kindly. To
 
 const NO_ANSWER = {
   bangla: 'আপনার বার্তা আমরা পেয়েছি। এই মুহূর্তে সঠিক উত্তর দিতে পারছি না, অনুগ্রহ করে আপনার ব্যাংকের শাখায় বা অ্যাপে যোগাযোগ করুন।',
+  banglish: 'Apnar barta amra peyechi. Ei muhurte shothik uttor dite parchi na, doya kore apnar bank er shakhay ba app e jogajog korun.',
   english: 'We have received your message. We cannot give you a reliable answer right now. Please contact your bank at a branch or in its app.',
 };
+
+const THANKS_REPLY = {
+  bangla: 'আপনাকেও ধন্যবাদ! আপনার ব্যাংক অ্যাকাউন্ট নিয়ে কোনো সাহায্যের প্রয়োজন হলে জানাবেন।',
+  banglish: 'Apnakeo dhonnobad! Bank account niye kono shahajjo lagle amader janaben.',
+  english: 'You are welcome! Please write to us anytime if you need help with your bank account.',
+};
+
+const OFF_TOPIC_REPLY = {
+  bangla: 'এই লাইনটি শুধু ব্যাংক অ্যাকাউন্টের সাহায্যের জন্য। আপনার অ্যাকাউন্ট নিয়ে কোনো সহায়তার প্রয়োজন হলে জানাবেন।',
+  banglish: 'Ei line ta shudhu bank account er shahajjer jonno. Account niye kono shomoshya hole janaben.',
+  english: 'This line is only for help with bank accounts. Please write to us if you need help with your account.',
+};
+
+const GREETING_OR_THANKS = /thank|dhonnobad|ধন্যবাদ|salam|সালাম|hello|\bhi\b|happy new year|bhalo|শুভ|ভালো|কৃতজ্ঞ/i;
+const HOLDS_MONEY = ['STARTING', 'ACTIVE', 'UNDER_REVIEW'];
+
+function pickLanguage(texts: { bangla: string; banglish: string; english: string }, language: MessageReading['language']): string {
+  return language === 'ENGLISH' ? texts.english : language === 'BANGLISH' ? texts.banglish : texts.bangla;
+}
 
 const MOST_DOCUMENTS = 3;
 
@@ -57,13 +77,18 @@ export class Answerer {
 
   async answer(runUid: string, message: MessageReceived, reading: MessageReading, now: string): Promise<{ text: string; documents: string[] }> {
     if (reading.concerns === 'SOMEONE_ELSE' && reading.intent === 'QUESTION') return { text: messageToNonOwner(reading.language), documents: [] };
+    if (reading.intent === 'OTHER') {
+      const reply = GREETING_OR_THANKS.test(message.text) ? THANKS_REPLY : OFF_TOPIC_REPLY;
+      return { text: pickLanguage(reply, reading.language), documents: [] };
+    }
     const text = hidePhoneNumbers(message.text);
     const isQuestion = reading.intent === 'QUESTION';
     const choice = isQuestion ? await this.chooseDocuments(runUid, message, text, now) : null;
     const documents = choice ? await this.load(choice.documentIds) : [];
+    const activeNotices = isQuestion ? await this.notices(message.bank) : [];
     const sources = JSON.stringify({
       cityTime: now, weekday: new Date(`${now.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), bank: message.bank,
-      notices: isQuestion ? await this.notices(message.bank) : [], documents,
+      notices: activeNotices.map(({ title, body, updated_at }) => ({ title, body, updated_at })), documents,
       ownAccounts: choice?.needsOwnAccounts ? await this.ownAccounts(message) : undefined,
     });
     const write = async (reminder: string) => (await this.llm.ask({
@@ -73,8 +98,8 @@ export class Answerer {
     const isSafe = (written: string) => !inventedFacts(written, sources + text).length && !namesOthers(written, message.customer.accounts);
     const answer = await writeChecked(write, reading.language, isSafe);
     return {
-      text: answer ?? (reading.language === 'ENGLISH' ? NO_ANSWER.english : NO_ANSWER.bangla),
-      documents: answer ? documents.map((document) => document.id) : [],
+      text: answer ?? pickLanguage(NO_ANSWER, reading.language),
+      documents: answer ? [...documents.map((document) => document.id), ...activeNotices.map((notice) => `NOTICE-${notice.id}`)] : [],
     };
   }
 
@@ -84,9 +109,10 @@ export class Answerer {
       `SELECT id, title FROM documents d WHERE issuer IN ($1, 'CITY') AND issued <= $2::date AND body IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM documents newer WHERE newer.replaces = d.id AND newer.effective <= $2::date) ORDER BY id`,
       [message.bank, now.slice(0, 10)])).rows;
+    const weekday = new Date(`${now.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
     return this.llm.ask({
       purpose: 'choose documents', runUid, sourceId: message.id, schema: ChoiceSchema, instructions: CHOOSE,
-      text: `Documents:\n${titles.map((row) => `${row.id}: ${row.title}`).join('\n')}\n\nThe message, as a JSON string:\n${JSON.stringify(text)}`,
+      text: `Documents:\n${titles.map((row) => `${row.id}: ${row.title}`).join('\n')}\n\nToday: ${now.slice(0, 10)} (${weekday})\nThe message, as a JSON string:\n${JSON.stringify(text)}`,
     });
   }
 
@@ -94,14 +120,17 @@ export class Answerer {
     return (await this.db.query('SELECT id, title, effective::text AS "inForceFrom", body FROM documents WHERE id = ANY($1)', [ids.slice(0, MOST_DOCUMENTS)])).rows;
   }
 
-  private async notices(bank: string): Promise<{ title: string; body: string }[]> {
-    return (await this.db.query('SELECT title, body, updated_at FROM notices WHERE bank = $1 ORDER BY updated_at DESC', [bank])).rows;
+  private async notices(bank: string): Promise<{ id: number; title: string; body: string; updated_at: string }[]> {
+    return (await this.db.query('SELECT id::int, title, body, updated_at FROM notices WHERE bank = $1 ORDER BY updated_at DESC', [bank])).rows;
   }
 
   /** The list comes from the bank's login, so these accounts really are the customer's (CN-02, 2.1). */
   private async ownAccounts(message: MessageReceived): Promise<object[]> {
     const accounts = await Promise.all(message.customer.accounts.map((id) => this.city.account(message.run_id, id, 0)));
-    return accounts.filter((account) => account !== null).map(({ account_id, type, balance, freezes }) =>
-      ({ account_id, type, balance, frozen: freezes?.filter((freeze) => freeze.status === 'ACTIVE').reduce((sum, freeze) => sum + freeze.amount, 0) }));
+    return accounts.filter((account) => account !== null).map(({ account_id, type, balance, freezes }) => {
+      const frozen = freezes?.filter((freeze) => HOLDS_MONEY.includes(freeze.status)).reduce((sum, freeze) => sum + freeze.amount, 0) ?? 0;
+      const availableBalance = balance === undefined ? undefined : Math.max(0, balance - frozen);
+      return { account_id, type, balance, frozen, availableBalance };
+    });
   }
 }

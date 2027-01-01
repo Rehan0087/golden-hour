@@ -8,7 +8,8 @@ import { MoneyMap } from '../parts/MoneyMap.tsx';
 import { RaceTrack } from '../parts/RaceTrack.tsx';
 import { CaseStatus, Loading, Stale } from '../parts/Status.tsx';
 
-const STEP_NAMES: Record<string, string> = { MESSAGE: 'Message', INVESTIGATION: 'Looked at the records', ACTION: 'Did', RESULT: 'Answer', TRANSFER: 'Money moved', RULE: 'Rule changed', CLOSED: 'Closed' };
+const STEP_NAMES: Record<string, string> = { MESSAGE: 'Message', INVESTIGATION: 'Looked at the records', ACTION: 'Requested', RESULT: 'Result', TRANSFER: 'Money moved', RULE: 'Rule changed', SUPERSEDED: 'Superseded', CLOSED: 'Closed' };
+const ACTION_STATE: Record<string, string> = { PLANNED: 'Queued', SENDING: 'Sending', UNKNOWN: 'Uncertain (reconciling)', STARTED: 'Pending bank', DONE: 'Completed', FAILED: 'Terminally refused', SUPERSEDED: 'Superseded' };
 
 export function CasePage({ id, user }: { id: string; user: User }) {
   const { data: view, error, reload } = useApi<CaseView>(`/cases/${id}`, 4_000);
@@ -20,7 +21,7 @@ export function CasePage({ id, user }: { id: string; user: User }) {
       <header className="page-head">
         <p className="crumb"><Link href="/cases">Cases</Link> / {view.run} at {clock(view.openedAt)}{view.customer && ` / ${view.customer}`}</p>
         <h1>{headline(view)}</h1>
-        <p className="row"><CaseStatus item={view} /><span>{subline(view)}</span></p>
+        <p className="row"><CaseStatus item={view} /><span>{subline(view)}</span>{view.parentCase && <Link href={`/cases/${view.parentCase.caseUid}`}>Follow-up to closed case ({view.parentCase.outcome ?? view.parentCase.run})</Link>}</p>
       </header>
       <Stale error={error} />
       {view.hidden.length > 0 && <aside className="hidden-note"><h2>What you don't see here</h2><ul>{view.hidden.map((text) => <li key={text}>{text}</li>)}</ul></aside>}
@@ -41,6 +42,7 @@ export function CasePage({ id, user }: { id: string; user: User }) {
           {view.accounts.length > 0 && <Section title={user.bank ? 'Our accounts that the money reached' : 'Accounts that the money reached'}>
             {view.accounts.map((account) => <div key={account.accountId} className="block">
               <h3><code>{account.accountId}</code> {account.bank}, {account.type.toLowerCase()} account <span className="decision">{account.stolen ? DECISIONS[account.decision] : 'The money has moved on'}</span></h3>
+              {account.isLimited && <p className="meta-tags"><span className="tag">Unconnected bank · limited records</span></p>}
               <p>{account.explanation}.</p>
               <Estimate value={account.estimate} meaning="the money here is stolen" />
               <Evidence signals={account.signals} claim="this money is stolen" />
@@ -66,12 +68,20 @@ export function CasePage({ id, user }: { id: string; user: User }) {
           {view.freezes.length > 0 && <Section title="Freezes">
             <ul className="plain">{view.freezes.map((freeze) => <li key={freeze.freezeId}><b className="ice">{taka(freeze.amount)}</b> in <code>{freeze.accountId}</code><br />{freeze.kind === 'PERMANENT' ? 'For good' : `Temporary${freeze.expiresAt ? `, until about ${clock(freeze.expiresAt)}` : ''}`}, {freeze.status.toLowerCase().replace('_', ' ')}, under <Link href={`/documents/${freeze.basis}`}>{freeze.basis}</Link></li>)}</ul>
           </Section>}
+          {view.actions.length > 0 && <Section title="Action states">
+            <ul className="plain">{view.actions.map((action) => {
+              const label = action.status === 'DONE' && action.resultStatus ? action.resultStatus.toLowerCase() : (ACTION_STATE[action.status] ?? action.status);
+              const tone = action.resultStatus === 'ACCEPTED' || action.resultStatus === 'APPROVED' ? 'frozen' : action.status === 'FAILED' || action.resultStatus === 'REJECTED' || action.resultStatus === 'REFUSED' ? 'moving' : '';
+              return <li key={action.key}><code>{action.key}</code> <span className={`tag ${tone}`}>{label}</span>
+                {(action.supersededReason || action.reason || action.error) && <small><br />{action.supersededReason ?? action.reason ?? action.error}</small>}</li>;
+            })}</ul>
+          </Section>}
           {view.linked.length > 0 && <Section title="Linked cases">
             <p>Money from these thefts reached the same account.</p>
             <ul className="plain">{view.linked.map((other) => <li key={other.caseUid}><Link href={`/cases/${other.caseUid}`}>{taka(other.lost)} from a {other.homeBank} customer</Link><br />also reached <code>{other.accounts.join(', ')}</code></li>)}</ul>
           </Section>}
           {view.messages.length > 0 && <Section title="What the customer wrote">{view.messages.map((message) => <div key={message.id} className="letter">
-            <p className="meta">{message.from} at {clock(message.at)}{message.files.length > 0 && `, with ${message.files.join(', ')}`}</p><blockquote>{message.text}</blockquote>
+            <p className="meta">{message.from} at {clock(message.at)}{message.files.length > 0 && `, with ${message.files.join(', ')}`}{message.givesOrders && <> <span className="tag moving">Manipulation attempt ignored</span></>}</p><blockquote>{message.text}</blockquote>
             {message.reply && <><p className="meta">We replied</p><blockquote className="from-us">{message.reply}</blockquote></>}
           </div>)}</Section>}
           {view.statements.length > 0 && <Section title="What they answered">{view.statements.map((entry) => <div key={entry.id} className="letter"><p className="meta">{entry.asked?.toLowerCase().replaceAll('_', ' ')} <code>{entry.id}</code></p><blockquote>{entry.text}</blockquote></div>)}</Section>}

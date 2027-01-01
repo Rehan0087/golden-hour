@@ -28,15 +28,24 @@ interface Holding {
   hasPassedMoneyOn: boolean;
   /** What this case has frozen here already, or asked the bank to freeze. */
   coveredByUs?: number;
+  /** Upper bound learned from an earlier INSUFFICIENT_BALANCE refusal on an unconnected bank. */
+  balanceCap?: number;
+}
+
+/** What can still be frozen here, clamped by the unfrozen balance (or an inferred cap at an unconnected bank). */
+export function freezableAmount(account: AccountFacts, stolen: number, coveredByUs = 0, balanceCap?: number): number {
+  const open = stolen - coveredByUs;
+  const available = account.balance === null ? (balanceCap ?? open) : account.balance - alreadyFrozen(account.freezes);
+  return Math.min(open, available);
 }
 
 /**
  * Freezes when the money that freezing should save outweighs the harm if we are wrong:
  * P(stolen) x amount likely to escape > P(innocent) x harm of the freeze.
  */
-export function planFreeze({ account, stolen, estimate, hasPassedMoneyOn, coveredByUs = 0 }: Holding, rules: RuleOption[], atHand: EvidenceAtHand): FreezePlan {
+export function planFreeze({ account, stolen, estimate, hasPassedMoneyOn, coveredByUs = 0, balanceCap }: Holding, rules: RuleOption[], atHand: EvidenceAtHand): FreezePlan {
   const open = stolen - coveredByUs;
-  const amount = account.balance === null ? open : Math.min(open, account.balance - alreadyFrozen(account.freezes));
+  const amount = freezableAmount(account, stolen, coveredByUs, balanceCap);
   const plan = { accountId: account.id, amount, requests: [], rule: null, evidence: [], missing: [], estimate };
   if (stolen > 0 && open <= 0) return { ...plan, amount: 0, decision: 'FROZEN', explanation: 'All traced money here is frozen, or the bank has our request' };
   if (amount <= 0) return { ...plan, amount: 0, decision: 'LEAVE', explanation: 'The traced money has left or is frozen already' };

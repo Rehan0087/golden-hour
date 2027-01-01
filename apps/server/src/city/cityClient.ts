@@ -1,4 +1,4 @@
-import type { ActionRequest } from '../actions/actionTypes.ts';
+import type { ActionRequest, ActionResult } from '../actions/actionTypes.ts';
 import type { CityEvent } from '../events/types.ts';
 import type { CityAccount, CityAccountTransfer, CityFreeze, CityTransfer } from './records.ts';
 import { RateLimiter } from './rateLimiter.ts';
@@ -20,14 +20,16 @@ export type FailureKind = 'REFUSED' | 'NOT_DONE' | 'UNKNOWN';
 export class CityError extends Error {
   readonly code: string;
   readonly failure: FailureKind;
+  readonly httpStatus: number | undefined;
   /** With MESSAGE_IN_CASE: the case that already has the message. */
   readonly caseId: string | undefined;
 
-  constructor(code: string, message: string, failure: FailureKind, caseId?: string) {
+  constructor(code: string, message: string, failure: FailureKind, caseId?: string, httpStatus?: number) {
     super(`${code}: ${message}`);
     this.code = code;
     this.failure = failure;
     this.caseId = caseId;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -89,11 +91,16 @@ export class CityClient {
   }
 
   /** City time now, and the city's own file of our cases. */
-  run(runId: string): Promise<{ at: string; status: string; ends_at: string; cases: { case_id: string; message_ids: string[]; action_ids: string[] }[] }> {
+  run(runId: string): Promise<{
+    at: string;
+    status: string;
+    ends_at: string;
+    cases: { case_id: string; opened_at?: string; closed_at?: string | null; outcome?: string | null; message_ids: string[]; action_ids: string[]; freeze_ids?: string[] }[];
+  }> {
     return this.request(runId, 'GET', `/v1/runs/${runId}`, undefined, URGENT);
   }
 
-  action(runId: string, actionId: string): Promise<{ action_id: string; type: string; ready_at: string; result: object | null }> {
+  action(runId: string, actionId: string): Promise<{ action_id: string; case_id?: string; type: string; started_at?: string; ready_at: string; result: ActionResult | null }> {
     return this.request(runId, 'GET', `/v1/runs/${runId}/actions/${actionId}`, undefined, URGENT);
   }
 
@@ -187,10 +194,11 @@ export class CityClient {
 
 async function toCityError(response: Response): Promise<CityError> {
   const body = await response.json().catch(() => ({})) as { error?: string; message?: string; case_id?: string };
-  return new CityError(body.error ?? `HTTP_${response.status}`, body.message ?? response.statusText, failureKind(response.status), body.case_id);
+  const code = body.error ?? `HTTP_${response.status}`;
+  return new CityError(code, body.message ?? response.statusText, failureKind(response.status, code), body.case_id, response.status);
 }
 
-function failureKind(status: number): FailureKind {
-  if (status === 429 || status === 503) return 'NOT_DONE';
+function failureKind(status: number, code?: string): FailureKind {
+  if (status === 429 || status === 503 || code === 'RUN_NOT_STARTED') return 'NOT_DONE';
   return status >= 500 ? 'UNKNOWN' : 'REFUSED';
 }

@@ -3,13 +3,15 @@ import { CityError } from '../city/cityClient.ts';
 import type { Database } from '../db/database.ts';
 import { handleEvent, type HandlerTools } from '../events/eventHandlers.ts';
 import { claimEvents, markDone, markFailed, type StoredEvent } from '../events/eventStore.ts';
+import type { SimulatorSource } from '../runs/runIdentity.ts';
 
 const PARALLEL = 10;
 const POLL_MS = 1000;
 
-/** Processes stored events. `wake` starts it at once; the poll picks up retries. */
+/** Processes stored events for the configured simulator source. `wake` starts it at once; the poll picks up retries. */
 export class Worker {
   private readonly db: Database;
+  private readonly source: SimulatorSource;
   private readonly tools: HandlerTools;
   private readonly log: FastifyBaseLogger;
   private readonly active = new Set<Promise<void>>();
@@ -18,8 +20,9 @@ export class Worker {
   private wokenWhileFilling = false;
   private stopped = false;
 
-  constructor(tools: HandlerTools, log: FastifyBaseLogger) {
+  constructor(tools: HandlerTools, source: SimulatorSource, log: FastifyBaseLogger) {
     this.db = tools.db;
+    this.source = source;
     this.tools = tools;
     this.log = log;
   }
@@ -47,7 +50,7 @@ export class Worker {
         this.wokenWhileFilling = false;
         const free = PARALLEL - this.active.size;
         if (this.stopped || free <= 0) break;
-        for (const event of await claimEvents(this.db, free)) this.run(event);
+        for (const event of await claimEvents(this.db, this.source, free)) this.run(event);
       } while (this.wokenWhileFilling);
     } catch (error) {
       this.log.error(error, 'could not claim events');

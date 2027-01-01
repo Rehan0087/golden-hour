@@ -31,14 +31,16 @@ export interface RuleQuery {
  */
 export function findRules(documents: RuleDocument[], query: RuleQuery): RuleOption[] {
   const inForce = documentsInForce(documents, query);
-  const night = inForce.some(({ reading }) => reading.nightChannel && isWithin(clock(query.at), reading.nightChannel));
+  const nightRule = inForce.filter(({ doc }) => doc.reading.nightChannel !== null).sort(byPriority)[0]?.doc.reading.nightChannel ?? null;
+  const night = Boolean(nightRule && isWithin(clock(query.at), nightRule));
 
   const options: RuleOption[] = [];
   for (const kind of ['PERMANENT', 'TEMPORARY', null] as const) {
-    const isWanted = (rule: Rule) => rule.action === query.action && (rule.action === 'FREEZE' ? rule.freezeKind ?? 'PERMANENT' : null) === kind;
-    const winner = inForce.filter(({ reading }) => reading.rules.some(isWanted)).sort(byPriority)[0];
+    const isWanted = (rule: Rule) => rule.action === query.action
+      && (rule.action === 'FREEZE' ? rule.freezeKind ?? 'PERMANENT' : null) === kind
+      && appliesTo(rule, query.amount);
+    const winner = inForce.filter(({ doc }) => doc.reading.rules.some(isWanted)).sort(byPriority)[0]?.doc;
     for (const rule of winner?.reading.rules.filter(isWanted) ?? []) {
-      if (!appliesTo(rule, query.amount)) continue;
       const needsApproval = rule.approvalAbove !== null && query.amount > rule.approvalAbove;
       options.push({
         basis: winner!.id,
@@ -55,15 +57,23 @@ export function findRules(documents: RuleDocument[], query: RuleQuery): RuleOpti
   return options;
 }
 
-function documentsInForce(documents: RuleDocument[], { bank, at, withdrawn = new Set() }: RuleQuery): RuleDocument[] {
-  const today = at.slice(0, 10);
-  const started = documents.filter((doc) => doc.issuer === bank && doc.effective <= today && !withdrawn.has(doc.id));
-  const replaced = new Set(started.map((doc) => doc.replaces));
-  return started.filter((doc) => !replaced.has(doc.id));
+interface RankedDocument {
+  doc: RuleDocument;
+  order: number;
 }
 
-function byPriority(a: RuleDocument, b: RuleDocument): number {
-  return Number(isCircular(b)) - Number(isCircular(a)) || b.effective.localeCompare(a.effective);
+function documentsInForce(documents: RuleDocument[], { bank, at, withdrawn = new Set() }: RuleQuery): RankedDocument[] {
+  const today = at.slice(0, 10);
+  const started = documents.map((doc, order) => ({ doc, order }))
+    .filter(({ doc }) => doc.issuer === bank && doc.effective <= today && !withdrawn.has(doc.id));
+  const replaced = new Set(started.map(({ doc }) => doc.replaces));
+  return started.filter(({ doc }) => !replaced.has(doc.id));
+}
+
+function byPriority(a: RankedDocument, b: RankedDocument): number {
+  return Number(isCircular(b.doc)) - Number(isCircular(a.doc))
+    || b.doc.effective.localeCompare(a.doc.effective)
+    || b.order - a.order;
 }
 
 function isCircular({ title }: RuleDocument): boolean {

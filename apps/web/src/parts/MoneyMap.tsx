@@ -1,36 +1,65 @@
 import type { CaseView } from '../api.ts';
 import { clock, taka } from '../format.ts';
 
-const BOX = { width: 168, height: 74 }, GAP = { x: 92, y: 24 };
+const BOX = { width: 168, height: 74 }, GAP = { x: 96, y: 26 };
 
 /** Where the stolen money went, bank by bank. The blue part of an account is frozen. */
 export function MoneyMap({ view }: { view: CaseView }) {
   const { nodes, links } = view.map;
   if (!nodes.length) return null;
-  const depth = new Map(nodes.map((node) => [node.key, node.isSource ? 0 : -1]));
+
+  const hasSource = nodes.some((node) => node.isSource);
+  const incoming = new Set(links.map((link) => link.to));
+  const depth = new Map(nodes.map((node) => [node.key, node.isSource || (!hasSource && !incoming.has(node.key)) ? 0 : -1]));
+  if ([...depth.values()].every((value) => value === -1)) depth.set(nodes[0]!.key, 0);
   // Each account stands one column after the first account that sent to it.
   for (let pass = 0; pass < nodes.length; pass++) {
     for (const link of links) if (depth.get(link.from)! >= 0 && depth.get(link.to) === -1) depth.set(link.to, depth.get(link.from)! + 1);
   }
   const columns = Map.groupBy(nodes, (node) => Math.max(0, depth.get(node.key)!));
+  const hasLoopBack = links.some((link) => Math.max(0, depth.get(link.to)!) <= Math.max(0, depth.get(link.from)!));
+  const padTop = hasLoopBack ? 48 : 8;
   const tallest = Math.max(...[...columns.values()].map((column) => column.length));
-  const height = tallest * (BOX.height + GAP.y) - GAP.y + 8;
+  const bodyHeight = tallest * (BOX.height + GAP.y) - GAP.y;
+  const height = padTop + bodyHeight + 12;
   const place = new Map([...columns].flatMap(([column, members]) => members.map((node, row) => {
-    const offset = (height - members.length * (BOX.height + GAP.y) + GAP.y) / 2;
-    return [node.key, { x: 4 + column * (BOX.width + GAP.x), y: offset + row * (BOX.height + GAP.y) }] as const;
+    const offset = padTop + (bodyHeight - members.length * (BOX.height + GAP.y) + GAP.y) / 2;
+    return [node.key, { x: 8 + column * (BOX.width + GAP.x), y: offset + row * (BOX.height + GAP.y) }] as const;
   })));
-  const width = 8 + columns.size * (BOX.width + GAP.x) - GAP.x;
-  const largest = Math.max(...links.map((link) => link.amount));
+  const width = 16 + columns.size * (BOX.width + GAP.x) - GAP.x;
+  const largest = Math.max(1, ...links.map((link) => link.amount));
 
   return (
     <div className="map-scroll" tabIndex={0} role="img" aria-label={links.map((link) => `${taka(link.amount)} from ${nameOf(link.from)} to ${nameOf(link.to)}`).join('; ')}>
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width, maxWidth: width > 900 ? 'none' : '100%' }}>
+        <defs>
+          <marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5 L9 5 L1 8.5 z" className="map-arrow" />
+          </marker>
+          {nodes.map((node) => (
+            <clipPath key={node.key} id={`clip-${node.key}`}><rect width={BOX.width} height={BOX.height} rx="8" /></clipPath>
+          ))}
+        </defs>
         {links.map((link) => {
           const a = place.get(link.from)!, b = place.get(link.to)!;
-          const x1 = a.x + BOX.width, y1 = a.y + BOX.height / 2, x2 = b.x, y2 = b.y + BOX.height / 2, middle = (x1 + x2) / 2;
-          return <g key={`${link.from}${link.to}`} className="map-link">
-            <path d={`M${x1} ${y1} C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}`} strokeWidth={3 + 11 * (link.amount / largest)} />
-            <text x={middle} y={(y1 + y2) / 2 - 10}>{link.amount.toLocaleString('en-IN')}</text><text x={middle} y={(y1 + y2) / 2 + 4} className="at">{clock(link.at)}</text>
+          const strokeWidth = 2.5 + 8.5 * (link.amount / largest);
+          const isForward = b.x > a.x;
+          if (isForward) {
+            const x1 = a.x + BOX.width, y1 = a.y + BOX.height / 2, x2 = b.x - 4, y2 = b.y + BOX.height / 2, middle = (x1 + x2) / 2;
+            return <g key={`${link.from}-${link.to}`} className="map-link">
+              <path d={`M${x1} ${y1} C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}`} strokeWidth={strokeWidth} markerEnd="url(#map-arrow)" />
+              <text x={middle} y={(y1 + y2) / 2 - 10}>{link.amount.toLocaleString('en-IN')}</text>
+              <text x={middle} y={(y1 + y2) / 2 + 4} className="at">{clock(link.at)}</text>
+            </g>;
+          }
+          // Back-edges (cycles) and same-column hops arc cleanly above the cards instead of crossing through them.
+          const x1 = a.x + BOX.width / 2, y1 = a.y, x2 = b.x + BOX.width / 2, y2 = b.y - 4;
+          const apexY = Math.min(a.y, b.y) - 34;
+          const midX = (x1 + x2) / 2;
+          return <g key={`${link.from}-${link.to}`} className="map-link loop">
+            <path d={`M${x1} ${y1} C${x1} ${apexY} ${x2} ${apexY} ${x2} ${y2}`} strokeWidth={strokeWidth} markerEnd="url(#map-arrow)" />
+            <text x={midX} y={apexY + 4}>{link.amount.toLocaleString('en-IN')}</text>
+            <text x={midX} y={apexY + 18} className="at">{clock(link.at)}</text>
           </g>;
         })}
         {nodes.map((node) => {
@@ -38,8 +67,11 @@ export function MoneyMap({ view }: { view: CaseView }) {
           const isCash = node.bank === 'Cash';
           const share = node.holds || node.frozen ? Math.min(1, node.frozen / Math.max(node.holds, node.frozen)) : 0;
           return <g key={node.key} className={`map-node ${isCash ? 'cash' : ''} ${node.isSource ? 'source' : ''}`} transform={`translate(${x} ${y})`}>
-            <rect width={BOX.width} height={BOX.height} rx="8" className="body" />
-            {share > 0 && <rect width={BOX.width} height={BOX.height * share} y={BOX.height * (1 - share)} rx="8" className="ice-fill" />}
+            <g clipPath={`url(#clip-${node.key})`}>
+              <rect width={BOX.width} height={BOX.height} className="body-fill" />
+              {share > 0 && <rect width={BOX.width} height={BOX.height * share} y={BOX.height * (1 - share)} className="ice-fill" />}
+            </g>
+            <rect width={BOX.width} height={BOX.height} rx="8" className="body-frame" />
             <text x="12" y="22" className="bank">{isCash ? node.label : node.bank}</text>
             {!isCash && <text x="12" y="41" className="id">{node.label}</text>}
             {!isCash && <text x="12" y="61" className="state">{node.isSource ? "Victim's account" : node.frozen ? `${taka(node.frozen)} frozen` : node.holds ? `${taka(node.holds)} not frozen` : 'Passed it all on'}</text>}

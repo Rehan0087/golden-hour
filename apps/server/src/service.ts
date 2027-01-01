@@ -19,6 +19,7 @@ import { addPortalRoutes } from './portal/portalRoutes.ts';
 import { addWebsite } from './portal/website.ts';
 import { Reader } from './reading/reader.ts';
 import { CityClock } from './runs/cityClock.ts';
+import { simulatorSource } from './runs/runIdentity.ts';
 import { Answerer } from './writing/answerer.ts';
 import { Worker } from './worker/worker.ts';
 
@@ -33,11 +34,12 @@ export async function createService(config: Config, llmProvider = defaultProvide
     if (status >= 500) request.log.error(error, 'request failed');
     return reply.code(status).send({ error: status >= 500 ? 'Something went wrong on our side. Try again.' : error.message });
   });
+  const source = simulatorSource(config.cityUrl, config.cityKey);
   const db = openDatabase(config.databaseUrl);
   db.on('error', (error) => app.log.error(error, 'database connection lost'));
   await migrate(db);
-  await releaseLeases(db);
-  await markInterruptedActions(db);
+  await releaseLeases(db, source);
+  await markInterruptedActions(db, source);
   await createFirstLogins(db, config.firstLogins);
 
   const city = new CityClient(config.cityUrl, config.cityKey);
@@ -45,14 +47,14 @@ export async function createService(config: Config, llmProvider = defaultProvide
   if (!llm.isAvailable) app.log.warn('OPENAI_API_KEY is not set: reading with basic rules only');
   const library = await loadPreparedRules();
   const investigator = new Investigator(db, city, library);
-  const cases = new CaseManager({ db, city, clock: new CityClock(db, city), investigator, answerer: new Answerer(db, city, llm), llm, log: app.log });
-  const worker = new Worker({ db, city, reader: new Reader(llm), investigator, cases }, app.log);
+  const cases = new CaseManager({ db, city, source, clock: new CityClock(db, city), investigator, answerer: new Answerer(db, city, llm), llm, log: app.log });
+  const worker = new Worker({ db, city, reader: new Reader(llm), investigator, cases }, source, app.log);
 
   app.get('/health', async () => {
     await db.query('SELECT 1');
     return { status: 'ok' };
   });
-  addEventRoute(app, { db, cityUrl: config.cityUrl, cityKey: config.cityKey, onNewEvent: () => worker.wake() });
+  addEventRoute(app, { db, source, cityKey: config.cityKey, onNewEvent: () => worker.wake(), onGap: () => recover() });
 
   await addPortalRoutes(app, { db, library, isSecure: config.isProduction });
   await addWebsite(app);
@@ -64,7 +66,7 @@ export async function createService(config: Config, llmProvider = defaultProvide
     if (!hasLibrary) void (loadingLibrary ??= loadLibrary(db, city, app.log).then(() => { hasLibrary = true; })
       .catch((error) => app.log.warn({ error: error.message }, 'could not load the bank documents yet'))
       .finally(() => { loadingLibrary = undefined; }));
-    catchingUp ??= catchUp(db, city, config.cityUrl, app.log)
+    catchingUp ??= catchUp(db, city, source, app.log)
       .then((recovered) => { if (recovered) worker.wake(); })
       .catch((error) => app.log.error(error, 'catching up failed'))
       .finally(() => { catchingUp = undefined; });

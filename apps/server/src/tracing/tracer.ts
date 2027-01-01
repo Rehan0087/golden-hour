@@ -28,6 +28,15 @@ export async function followMoney(
     const ledgers = [...accounts.values()].filter((account) => !ordinary.has(account.id))
       .map((account) => ({ accountId: account.id, balance: account.balance, movements: account.payments, frozen: frozenByUs.get(account.id) }));
     const trace = traceStolenMoney(thefts, ledgers);
+    let reopened = false;
+    for (const id of [...ordinary]) {
+      const account = accounts.get(id)!;
+      if (!isOrdinaryPayment(account, trace.flows.filter((flow) => flow.to === id))) {
+        ordinary.delete(id);
+        reopened = true;
+      }
+    }
+    if (reopened) continue;
     const next = trace.holdings
       .filter(({ accountId, stolen }) => stolen >= SMALLEST_TO_FOLLOW && accountId !== CASH && !accounts.has(accountId) && !missing.has(accountId))
       .map((holding) => holding.accountId);

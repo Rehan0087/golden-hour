@@ -10,8 +10,8 @@ export class OpenAiProvider implements LlmProvider {
   private readonly client: OpenAI;
 
   constructor(apiKey: string) {
-    // A fixed address, so that no proxy setting on a developer's computer changes where data goes.
-    this.client = new OpenAI({ apiKey, baseURL: 'https://api.openai.com/v1', maxRetries: 1 });
+    // Fixed baseURL so no developer proxy redirects data; maxRetries 0 so Llm.ask owns and records every attempt.
+    this.client = new OpenAI({ apiKey, baseURL: 'https://api.openai.com/v1', maxRetries: 0 });
   }
 
   async ask({ model, instructions, text, pdf, schema, timeoutMs }: LlmRequest): Promise<LlmAnswer> {

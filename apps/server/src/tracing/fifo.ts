@@ -65,9 +65,9 @@ const SMALL_SHARE = 0.05;
 
 export function traceStolenMoney(thefts: Movement[], ledgers: Ledger[]): Trace {
   const theftRefs = new Set(thefts.map((theft) => theft.ref));
-  const since = thefts.reduce((first, theft) => (theft.at < first ? theft.at : first), thefts[0]?.at ?? '');
-  const movements = inOrder([...thefts, ...ledgers.flatMap((ledger) => ledger.movements)].filter((movement) => movement.at >= since));
-  const states = new Map(ledgers.map((ledger) => [ledger.accountId, openingState(ledger, since)]));
+  const sinceMs = thefts.reduce((first, theft) => Math.min(first, Date.parse(theft.at)), Infinity);
+  const movements = inOrder([...thefts, ...ledgers.flatMap((ledger) => ledger.movements)].filter((movement) => Date.parse(movement.at) >= sinceMs));
+  const states = new Map(ledgers.map((ledger) => [ledger.accountId, openingState(ledger, sinceMs)]));
   const flows: Flow[] = [];
   const unopened = new Map<string, Lot[]>();
 
@@ -98,9 +98,9 @@ function inOrder(movements: Movement[]): Movement[] {
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-function openingState({ accountId, balance, movements, frozen = 0 }: Ledger, since: string): State {
+function openingState({ accountId, balance, movements, frozen = 0 }: Ledger, sinceMs: number): State {
   if (balance === null) return { frozen, own: null, arrivals: [] };
-  const later = [...new Map(movements.map((movement) => [movement.ref, movement])).values()].filter(({ at }) => at >= since);
+  const later = [...new Map(movements.map((movement) => [movement.ref, movement])).values()].filter(({ at }) => Date.parse(at) >= sinceMs);
   const change = later.reduce((sum, { to, amount }) => sum + (to === accountId ? amount : -amount), 0);
   return { frozen, own: Math.max(0, balance - change), arrivals: [] };
 }
@@ -123,19 +123,22 @@ function takeOut(state: State, amount: number): Lot[] {
   const taken: Lot[] = [];
   let missing = amount;
   let free = Math.max(0, stolenHeld - state.frozen);
-  while (missing > 0 && state.arrivals.length) {
-    const first = state.arrivals[0]!;
-    const part = Math.min(first.amount, missing, first.theft ? free : Infinity);
-    if (!part) break;
-    if (first.theft) free -= part;
-    taken.push({ theft: first.theft, amount: part });
-    first.amount -= part;
+  for (let index = 0; missing > 0 && index < state.arrivals.length;) {
+    const lot = state.arrivals[index]!;
+    const part = Math.min(lot.amount, missing, lot.theft ? free : Infinity);
+    if (!part) {
+      index++;
+      continue;
+    }
+    if (lot.theft) free -= part;
+    taken.push({ theft: lot.theft, amount: part });
+    lot.amount -= part;
     missing -= part;
-    if (!first.amount) state.arrivals.shift();
+    if (!lot.amount) state.arrivals.splice(index, 1);
   }
   if (missing) {
     taken.push({ theft: null, amount: missing });
-    if (state.own !== null) state.own -= missing;
+    if (state.own !== null) state.own = Math.max(0, state.own - missing);
   }
   return taken;
 }

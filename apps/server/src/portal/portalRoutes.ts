@@ -2,11 +2,11 @@ import cookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../db/database.ts';
-import type { RuleDocument } from '../documents/ruleTypes.ts';
+import type { RuleDocument, RuleReading } from '../documents/ruleTypes.ts';
 import { SESSION_HOURS, signIn, signOut, signUp, userOfSession, type User } from './accounts.ts';
-import { linkedCaseIds, loadStoredCases } from './caseRecords.ts';
+import { countVisibleCases, linkedCaseIds, loadStoredCases, loadVisibleFreezesPage } from './caseRecords.ts';
 import { LoginLimiter } from './loginLimiter.ts';
-import { caseSummary, caseView, mayOpen, ownFreezes } from './visibility.ts';
+import { caseSummary, caseView, mayOpen } from './visibility.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { user: User }
@@ -30,7 +30,13 @@ export async function addPortalRoutes(app: FastifyInstance, { db, library, isSec
   await app.register(cookie);
   // An address can be faked behind a proxy, so each email has a limit of its own too.
   const perVisitor = new LoginLimiter(10), perEmail = new LoginLimiter(40), signUps = new LoginLimiter(20);
-  const ruleQuotes = new Map(library.map((document) => [document.id, document.reading.rules.filter((rule) => rule.action === 'FREEZE').map((rule) => rule.quote).join(' … ')]));
+  const staticRuleQuotes = new Map(library.map((document) => [document.id, freezeQuoteOf(document.reading)]));
+  const loadRuleQuotes = async (): Promise<Map<string, string>> => {
+    const quotes = new Map(staticRuleQuotes);
+    const dynamic = (await db.query(`SELECT document->>'id' AS id, reading FROM run_rule_changes ORDER BY n`)).rows;
+    for (const row of dynamic) quotes.set(row.id, freezeQuoteOf(row.reading));
+    return quotes;
+  };
   const cookieOptions = { path: '/', httpOnly: true, sameSite: 'strict', secure: isSecure, maxAge: SESSION_HOURS * 3600 } as const;
 
   const signedIn = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -80,24 +86,35 @@ export async function addPortalRoutes(app: FastifyInstance, { db, library, isSec
 
   app.get('/api/me', { preHandler: signedIn }, async (request) => request.user);
 
-  app.get('/api/cases', { preHandler: openPortal }, async (request) => {
-    const cases = await loadStoredCases(db, {}, ruleQuotes);
-    return cases.filter((stored) => mayOpen(stored, request.user.bank)).map((stored) => caseSummary(stored, request.user.bank));
+  app.get<{ Querystring: { limit?: string; offset?: string; paged?: string } }>('/api/cases', { preHandler: openPortal }, async (request, reply) => {
+    const { limit, offset, isPaged } = parsePage(request.query);
+    const [total, cases] = await Promise.all([
+      countVisibleCases(db, request.user.bank),
+      loadStoredCases(db, { viewerBank: request.user.bank, limit, offset }, await loadRuleQuotes()),
+    ]);
+    const items = cases.filter((stored) => mayOpen(stored, request.user.bank)).map((stored) => caseSummary(stored, request.user.bank));
+    const hasMore = offset + items.length < total;
+    reply.header('X-Total-Count', String(total)).header('X-Limit', String(limit)).header('X-Offset', String(offset)).header('X-Has-More', String(hasMore));
+    return isPaged ? { items, total, limit, offset, hasMore } : items;
   });
 
   app.get<{ Params: { id: string } }>('/api/cases/:id', { preHandler: openPortal }, async (request, reply) => {
-    const stored = await findCase(request.params.id, request.user);
+    const quotes = await loadRuleQuotes();
+    const stored = await findCase(request.params.id, request.user, quotes);
     // A case of other banks looks exactly like one that doesn't exist.
     if (!stored) return reply.code(404).send({ error: 'There is no such case for your bank.' });
-    const linkedIds = await linkedCaseIds(db, stored.caseUid);
-    const linked = linkedIds.length ? await loadStoredCases(db, { caseUids: linkedIds }, ruleQuotes) : [];
-    return caseView(stored, request.user.bank, linked);
+    const [linkedIds, parentList] = await Promise.all([
+      linkedCaseIds(db, stored.caseUid),
+      stored.parentCaseUid ? loadStoredCases(db, { caseUids: [stored.parentCaseUid] }, quotes) : Promise.resolve([]),
+    ]);
+    const linked = linkedIds.length ? await loadStoredCases(db, { caseUids: linkedIds }, quotes) : [];
+    return caseView(stored, request.user.bank, linked, parentList[0] ?? null);
   });
 
   app.post<{ Params: { id: string } }>('/api/cases/:id/corrections', { preHandler: officerOnly }, async (request, reply) => {
     const correction = Correction.safeParse(request.body);
     if (!correction.success) return reply.code(400).send({ error: problem(correction.error) });
-    const stored = await findCase(request.params.id, request.user);
+    const stored = await findCase(request.params.id, request.user, await loadRuleQuotes());
     const { accountId, verdict, reason } = correction.data;
     const view = stored && caseView(stored, request.user.bank, []);
     const isShown = view && [...view.accounts, ...view.reviews].some((entry) => entry.accountId === accountId);
@@ -110,27 +127,49 @@ export async function addPortalRoutes(app: FastifyInstance, { db, library, isSec
     return { ok: true };
   });
 
-  app.get('/api/freezes', { preHandler: openPortal }, async (request) => {
-    const cases = await loadStoredCases(db, {}, ruleQuotes);
-    return cases.flatMap((stored) => ownFreezes(stored, request.user.bank).map((freeze) => ({ ...freeze, caseUid: stored.caseUid, run: stored.run.runId })));
+  app.get<{ Querystring: { limit?: string; offset?: string; paged?: string } }>('/api/freezes', { preHandler: openPortal }, async (request, reply) => {
+    const { limit, offset, isPaged } = parsePage(request.query);
+    const { items, total, totalHeld } = await loadVisibleFreezesPage(db, request.user.bank, { limit, offset });
+    const hasMore = offset + items.length < total;
+    reply.header('X-Total-Count', String(total)).header('X-Limit', String(limit)).header('X-Offset', String(offset)).header('X-Has-More', String(hasMore));
+    return isPaged ? { items, total, totalHeld, limit, offset, hasMore } : items;
   });
 
   app.get('/api/documents', { preHandler: openPortal }, async (request) => (await db.query(
-    `SELECT id, issuer, title, effective::text, replaces, pdf IS NOT NULL AS "isPdf",
-       EXISTS (SELECT 1 FROM documents n WHERE n.replaces = d.id AND n.effective <= current_date) AS "isReplaced"
-     FROM documents d WHERE $1::text IS NULL OR issuer IN ($1, 'CITY') ORDER BY effective DESC, id`, [request.user.bank])).rows);
+    `SELECT * FROM (
+       SELECT id, issuer, title, effective::text, replaces, pdf IS NOT NULL AS "isPdf",
+         EXISTS (SELECT 1 FROM documents n WHERE n.replaces = d.id AND n.effective <= (now() AT TIME ZONE 'Asia/Dhaka')::date) AS "isReplaced",
+         NULL::text AS "runId"
+       FROM documents d WHERE $1::text IS NULL OR issuer IN ($1, 'CITY')
+       UNION ALL
+       SELECT id, issuer, title, effective, replaces, "isPdf", "isReplaced", "runId" FROM (
+         SELECT DISTINCT ON (c.document->>'id')
+           c.document->>'id' AS id, c.bank AS issuer, c.document->>'title' AS title, c.document->>'effective' AS effective,
+           c.withdrawn_id AS replaces, false AS "isPdf", false AS "isReplaced", r.run_id AS "runId"
+         FROM run_rule_changes c JOIN runs r USING (run_uid)
+         WHERE ($1::text IS NULL OR c.bank = $1) AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = c.document->>'id')
+         ORDER BY c.document->>'id', r.created_at DESC, c.n DESC
+       ) dynamic_docs
+     ) all_docs ORDER BY effective DESC, id`, [request.user.bank])).rows);
 
   app.get<{ Params: { id: string } }>('/api/documents/:id', { preHandler: openPortal }, async (request, reply) => {
     const found = (await db.query(
-      `SELECT id, issuer, title, effective::text, replaces, body, pdf IS NOT NULL AS "isPdf" FROM documents WHERE id = $1 AND ($2::text IS NULL OR issuer IN ($2, 'CITY'))`,
-      [request.params.id, request.user.bank])).rows[0];
+      `SELECT id, issuer, title, effective::text, replaces, body, pdf IS NOT NULL AS "isPdf", NULL::text AS "runId"
+       FROM documents WHERE id = $1 AND ($2::text IS NULL OR issuer IN ($2, 'CITY'))`,
+      [request.params.id, request.user.bank])).rows[0]
+      ?? (await db.query(
+        `SELECT c.document->>'id' AS id, c.bank AS issuer, c.document->>'title' AS title, c.document->>'effective' AS effective,
+           c.withdrawn_id AS replaces, c.document->>'body' AS body, false AS "isPdf", r.run_id AS "runId"
+         FROM run_rule_changes c JOIN runs r USING (run_uid)
+         WHERE c.document->>'id' = $1 AND ($2::text IS NULL OR c.bank = $2) ORDER BY r.created_at DESC, c.n DESC LIMIT 1`,
+        [request.params.id, request.user.bank])).rows[0];
     return found ?? reply.code(404).send({ error: 'There is no such document for your bank.' });
   });
 
   app.get<{ Params: { id: string } }>('/api/documents/:id/pdf', { preHandler: openPortal }, async (request, reply) => {
-    const found = (await db.query(`SELECT pdf FROM documents WHERE id = $1 AND ($2::text IS NULL OR issuer IN ($2, 'CITY'))`, [request.params.id, request.user.bank])).rows[0];
+    const found = (await db.query(`SELECT id, pdf FROM documents WHERE id = $1 AND ($2::text IS NULL OR issuer IN ($2, 'CITY'))`, [request.params.id, request.user.bank])).rows[0];
     if (!found?.pdf) return reply.code(404).send({ error: 'There is no such PDF for your bank.' });
-    return reply.type('application/pdf').send(found.pdf);
+    return reply.header('Content-Disposition', `inline; filename="${found.id}.pdf"`).type('application/pdf').send(found.pdf);
   });
 
   app.get('/api/notices', { preHandler: officerOnly }, async (request) => (await db.query(
@@ -158,8 +197,13 @@ export async function addPortalRoutes(app: FastifyInstance, { db, library, isSec
 
   app.get('/api/admin/overview', { preHandler: adminOnly }, async () => {
     const rows = async (sql: string) => (await db.query(sql)).rows;
-    const [banks, signUps, cost, purposes, failedEvents, failedActions, failedCalls, runs] = await Promise.all([
-      rows(`SELECT b.bank, b.name, b.status, (SELECT count(*)::int FROM users u WHERE u.bank = b.bank AND u.is_approved) AS officers FROM banks b ORDER BY b.name`),
+    const [banks, signUps, cost, purposes, failedEvents, failedActions, failedCalls, runs, documents] = await Promise.all([
+      rows(`SELECT b.bank, b.name, b.status,
+              (SELECT count(*)::int FROM users u WHERE u.bank = b.bank AND u.is_approved) AS officers,
+              (SELECT count(DISTINCT cm.case_uid)::int FROM case_messages cm JOIN events e ON e.run_uid = cm.run_uid AND e.kind = 'MESSAGE' AND e.payload->>'id' = cm.message_id WHERE e.payload->>'bank' = b.bank) AS cases,
+              (SELECT count(*)::int FROM freezes f WHERE f.status IN ('STARTING', 'ACTIVE', 'UNDER_REVIEW')
+                AND CASE left(f.account_id, 2) WHEN 'BC' THEN 'BCB' WHEN 'DW' THEN 'DOEL' WHEN 'NB' THEN 'NEON' WHEN 'OH' THEN 'OHB' WHEN 'SK' THEN 'SKY' END = b.bank) AS "activeFreezes"
+            FROM banks b ORDER BY b.name`),
       rows(`SELECT u.user_id AS "userId", u.name, u.email, b.name AS "bankName", u.created_at AS "createdAt" FROM users u JOIN banks b USING (bank) WHERE NOT u.is_approved ORDER BY u.created_at`),
       rows(`SELECT coalesce(sum(cost_usd), 0)::float AS total, count(*)::int AS calls, count(error)::int AS failed FROM llm_calls`),
       rows(`SELECT purpose, model, count(*)::int AS calls, sum(cost_usd)::float AS cost, round(avg(duration_ms))::int AS "averageMs" FROM llm_calls GROUP BY purpose, model ORDER BY sum(cost_usd) DESC`),
@@ -172,9 +216,10 @@ export async function addPortalRoutes(app: FastifyInstance, { db, library, isSec
               (SELECT coalesce(sum(f.amount), 0)::int FROM freezes f WHERE f.run_uid = r.run_uid AND f.status = 'ACTIVE') AS frozen,
               (SELECT coalesce(sum(l.cost_usd), 0)::float FROM llm_calls l WHERE l.run_uid = r.run_uid) AS cost
             FROM runs r ORDER BY r.created_at DESC LIMIT 12`),
+      rows(`SELECT count(*)::int AS count FROM documents`),
     ]);
     const failures = [...failedEvents, ...failedActions, ...failedCalls].sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 60);
-    return { banks, signUps, cost: cost[0], purposes, failures, runs };
+    return { banks, signUps, cost: cost[0], purposes, failures, runs, documentsLoaded: documents[0]?.count ?? 0 };
   });
 
   app.post<{ Params: { bank: string; change: string } }>('/api/admin/banks/:bank/:change', { preHandler: adminOnly }, async (request, reply) => {
@@ -199,11 +244,24 @@ export async function addPortalRoutes(app: FastifyInstance, { db, library, isSec
     return { ok: true };
   });
 
-  async function findCase(id: string, user: User) {
+  async function findCase(id: string, user: User, ruleQuotes: Map<string, string>) {
     if (!z.uuid().safeParse(id).success) return null;
     const [stored] = await loadStoredCases(db, { caseUids: [id] }, ruleQuotes);
     return stored && mayOpen(stored, user.bank) ? stored : null;
   }
+}
+
+function freezeQuoteOf(reading: RuleReading): string {
+  return (reading.rules ?? []).filter((rule) => rule.action === 'FREEZE').map((rule) => rule.quote).join(' … ');
+}
+
+function parsePage(query: { limit?: string; offset?: string; paged?: string }): { limit: number; offset: number; isPaged: boolean } {
+  const isPaged = query.paged === '1' || query.paged === 'true';
+  const rawLimit = query.limit ? Number(query.limit) : (isPaged ? 50 : 200);
+  const rawOffset = query.offset ? Number(query.offset) : 0;
+  const limit = Number.isInteger(rawLimit) && rawLimit >= 1 ? Math.min(rawLimit, 200) : (isPaged ? 50 : 200);
+  const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+  return { limit, offset, isPaged };
 }
 
 function idOf(text: string): number {

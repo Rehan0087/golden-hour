@@ -42,14 +42,16 @@ export class Llm {
   async ask<T>(question: Question<T>): Promise<T | null> {
     if (!this.provider) return null;
     const usual = question.pdf ? this.models.vision : this.models.text;
-    for (const model of [usual, usual, this.models.backup]) {
-      const value = await this.tryModel(this.provider, model, question);
+    const plan = [usual, usual, this.models.backup];
+    for (let index = 0; index < plan.length; index++) {
+      const { value, retryDelayMs } = await this.tryModel(this.provider, plan[index]!, question);
       if (value !== null) return value;
+      if (retryDelayMs > 0 && index + 1 < plan.length) await new Promise((resume) => setTimeout(resume, retryDelayMs));
     }
     return null;
   }
 
-  private async tryModel<T>(provider: LlmProvider, model: string, question: Question<T>): Promise<T | null> {
+  private async tryModel<T>(provider: LlmProvider, model: string, question: Question<T>): Promise<{ value: T | null; retryDelayMs: number }> {
     const { instructions, text, pdf, schema } = question;
     const started = Date.now();
     let answer: LlmAnswer;
@@ -61,7 +63,8 @@ export class Llm {
       answer = { json: null, problem: error instanceof Error ? `${error.name}: ${error.message}` : String(error), inputTokens: 0, outputTokens: 0 };
     }
     await this.record(question, model, answer, Date.now() - started);
-    return value;
+    const isThrottled = /\b429\b|rate.?limit|502|503|overloaded/i.test(answer.problem ?? '');
+    return { value, retryDelayMs: isThrottled ? 250 + Math.floor(Math.random() * 200) : 0 };
   }
 
   private async record(question: Question<unknown>, model: string, answer: LlmAnswer, durationMs: number): Promise<void> {

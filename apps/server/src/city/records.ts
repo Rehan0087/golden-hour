@@ -84,20 +84,31 @@ export function bankOf(accountId: string): string {
 export class Records {
   private readonly city: CityClient;
   private readonly runId: string;
-  private readonly priority: number;
-  /** A transfer never changes, so one lookup is enough. */
-  private readonly transfers = new Map<string, Promise<CityTransfer | null>>();
+  private priority: number;
+  /** A transfer never changes, so one lookup is enough. Can be shared across looks in the same run. */
+  private readonly transfers: Map<string, Promise<CityTransfer | null>>;
 
-  constructor(city: CityClient, runId: string, priority = 0) {
+  constructor(city: CityClient, runId: string, priority = 0, transfers = new Map<string, Promise<CityTransfer | null>>()) {
     this.city = city;
     this.runId = runId;
     this.priority = priority;
+    this.transfers = transfers;
   }
 
-  /** Null when the id doesn't exist, which is common: callers mistype. */
+  raisePriority(priority: number): void {
+    if (priority > this.priority) this.priority = priority;
+  }
+
+  /** Null when the id doesn't exist, which is common: callers mistype. Transient failures are not kept in cache. */
   transfer(ref: string): Promise<CityTransfer | null> {
     let found = this.transfers.get(ref);
-    if (!found) this.transfers.set(ref, found = this.city.transfer(this.runId, ref, this.priority));
+    if (!found) {
+      found = this.city.transfer(this.runId, ref, this.priority).catch((error) => {
+        this.transfers.delete(ref);
+        throw error;
+      });
+      this.transfers.set(ref, found);
+    }
     return found;
   }
 
@@ -132,7 +143,7 @@ function markKnownPartners(accountId: string, payments: Payment[]): Payment[] {
   const known = new Set<string>();
   return payments.map((payment) => {
     const partner = payment.from === accountId ? payment.to : payment.from;
-    const dealtBefore = known.has(partner);
+    const dealtBefore = payment.dealtBefore || known.has(partner);
     known.add(partner);
     return { ...payment, dealtBefore };
   });

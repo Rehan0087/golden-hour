@@ -64,7 +64,7 @@ export function scoreHolding(account: AccountFacts, { arrivals, now, otherVictim
   if (!first) return signals;
   const received = arrivals.reduce((sum, arrival) => sum + arrival.amount, 0);
 
-  const passed = passedOnQuickly(account);
+  const passed = passedOnQuickly(account, now);
   if (passed) add('FAST_PASS_THROUGH', `After ${taka(passed.in)} arrived, ${taka(passed.out)} left ${account.id} within ${passed.minutes} minutes`);
 
   const usual = usualMonthlyIncome(account, now);
@@ -89,16 +89,17 @@ export function scoreHolding(account: AccountFacts, { arrivals, now, otherVictim
 }
 
 /** The clearest case tonight of money coming in and most of it leaving soon after. */
-function passedOnQuickly(account: AccountFacts): { in: number; out: number; minutes: number } | null {
-  const incoming = account.payments.filter((payment) => isIn(account, payment) && !payment.dealtBefore && payment.amount >= SIGNS.largeNewPayment)
+function passedOnQuickly(account: AccountFacts, now: string): { in: number; out: number; minutes: number } | null {
+  const recent = tonight(account, now);
+  const incoming = recent.filter((payment) => isIn(account, payment) && !payment.dealtBefore && payment.amount >= SIGNS.largeNewPayment)
     .sort((a, b) => b.amount - a.amount);
   for (const arrival of incoming) {
-    const leaving = account.payments.filter((payment) => {
+    const leaving = recent.filter((payment) => {
       const minutes = minutesBetween(arrival.at, payment.at);
       return !isIn(account, payment) && minutes >= 0 && minutes <= SIGNS.passThroughMinutes;
     });
     const out = leaving.reduce((sum, payment) => sum + payment.amount, 0);
-    if (out >= arrival.amount * SIGNS.passThroughShare) return { in: arrival.amount, out, minutes: Math.max(1, minutesBetween(arrival.at, leaving.at(-1)!.at)) };
+    if (out >= arrival.amount * SIGNS.passThroughShare) return { in: arrival.amount, out, minutes: Math.max(1, Math.round(minutesBetween(arrival.at, leaving.at(-1)!.at))) };
   }
   return null;
 }
