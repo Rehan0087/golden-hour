@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'wouter';
 import { useApi, useTitle, type CaseSummary, type User } from '../api.ts';
 import { clock, taka, usd } from '../format.ts';
+import { FrozenShare } from '../parts/MoneyBar.tsx';
 import { CaseStatus, Loading, Stale } from '../parts/Status.tsx';
 
 const FILTERS = {
@@ -65,15 +66,15 @@ export function CasesPage({ user }: { user: User }) {
         </select>
       </div>
       {!shown.length ? <p className="empty">{page.total ? 'No case fits this filter on this page.' : 'No cases yet. They appear here as soon as customers write.'}</p> : (
-        <div className="table-wrap"><table className="stack">
-          <thead><tr><th>Case</th><th>Victim's or holder's bank</th><th className="num">Reported</th><th className="num">Frozen</th><th>Status</th><th className="num">AI cost</th></tr></thead>
+        <div className="table-wrap"><table className="stack case-list">
+          <thead><tr><th>Case</th><th>Bank</th><th className="num">Reported</th><th className="num">Frozen</th><th>Status</th><th className="num">AI cost</th></tr></thead>
           <tbody>{shown.map((item) => (
             <tr key={item.caseUid} className={item.isUrgent ? 'is-urgent' : ''}>
               <td><Link href={`/cases/${item.caseUid}`}>{item.kind === 'THEFT' ? 'Theft' : 'Release request'}{item.customer ? `, ${item.customer}` : ''}</Link>
-                <small>{item.run} at {clock(item.openedAt)}{item.unsure.length > 0 && <span className="unsure" title={item.unsure.join('. ')}> Unsure: {item.unsure[0]}</span>}</small></td>
+                <small>{item.run} at {clock(item.openedAt)}{item.unsure.length > 0 && <span className="unsure-tag" title={item.unsure.join('. ')}>Unsure</span>}</small></td>
               <td data-label="Bank">{item.homeBank}</td>
               <td className="num" data-label="Reported">{taka(item.kind === 'THEFT' ? item.lost : item.underReview)}</td>
-              <td className="num" data-label="Frozen">{item.frozen ? <b className="ice">{taka(item.frozen)}</b> : '–'}</td>
+              <td className="num" data-label="Frozen">{item.frozen ? <b className="ice">{taka(item.frozen)}</b> : '–'}{item.kind === 'THEFT' && item.outcome !== 'REJECTED' && <FrozenShare frozen={item.frozen} lost={item.lost} />}</td>
               <td data-label="Status"><CaseStatus item={item} /></td>
               <td className="num" data-label="AI cost">{usd(item.cost)}</td>
             </tr>))}</tbody>

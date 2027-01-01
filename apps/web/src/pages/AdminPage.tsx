@@ -15,6 +15,14 @@ interface Overview {
 const STATUS: Record<string, string> = { NOT_JOINED: 'Not signed up', PENDING: 'Waiting for approval', APPROVED: 'Approved', SUSPENDED: 'Suspended' };
 const RUN_STATUS: Record<string, string> = { JOINING: 'Connecting', RUNNING: 'Running', ENDED: 'Finished', GONE: 'Server replaced' };
 
+/** The newest run in one sentence, because that is what an administrator checks first. */
+function headline({ runs, failures }: Overview) {
+  const latest = runs[0];
+  if (!latest) return <>Ready. Waiting for the first run</>;
+  const isDone = latest.cases > 0 && latest.closed === latest.cases;
+  return <>{latest.run}: {latest.closed} of {latest.cases} cases closed{latest.frozen > 0 && <>, <em className="ice">{taka(latest.frozen)}</em> frozen</>}{!isDone && latest.status === 'RUNNING' && failures.length === 0 ? '. All well' : ''}</>;
+}
+
 export function AdminPage() {
   const { data, error, reload } = useApi<Overview>('/admin/overview', 4_000);
   useTitle('Banks and activity');
@@ -31,7 +39,7 @@ export function AdminPage() {
   return (
     <>
       <header className="page-head">
-        <h1>Banks and activity</h1>
+        <h1>{headline(data)}</h1>
         <p>Suspending a bank closes its portal only. Its cases go on. Bank library: <b>{data.documentsLoaded}</b> documents loaded.</p>
       </header>
       <Stale error={error} />{problem && <p className="problem" role="alert">{problem}</p>}
@@ -41,7 +49,7 @@ export function AdminPage() {
       <div className="columns">
         <div>
           <section className="part"><h2>Banks</h2><div className="table-wrap"><table>
-            <thead><tr><th>Bank</th><th>Portal</th><th className="num">Officers</th><th className="num">Cases</th><th className="num">Freezes</th><th><span className="sr">Change</span></th></tr></thead>
+            <thead><tr><th>Bank</th><th>Portal</th><th className="num">Officers</th><th className="num">Customer cases</th><th className="num">Freezes</th><th><span className="sr">Change</span></th></tr></thead>
             <tbody>{data.banks.map((bank) => <tr key={bank.bank}><td>{bank.name} <small>{bank.bank}</small></td><td><span className={`tag ${bank.status === 'APPROVED' ? 'honest' : bank.status === 'SUSPENDED' ? 'moving' : ''}`}>{STATUS[bank.status]}</span></td><td className="num">{bank.officers}</td><td className="num">{bank.cases}</td><td className="num">{bank.activeFreezes}</td>
               <td>{bank.status === 'APPROVED' ? <button className="quiet" disabled={busyPath !== null} onClick={() => change(`banks/${bank.bank}/suspend`, `Suspend ${bank.name}? Its officers lose access at once.`)}>Suspend</button> : bank.status !== 'NOT_JOINED' && <button className="quiet" disabled={busyPath !== null} onClick={() => change(`banks/${bank.bank}/approve`)}>{bank.status === 'SUSPENDED' ? 'Open again' : 'Approve'}</button>}</td></tr>)}</tbody></table></div></section>
           <section className="part"><h2>Runs</h2>{!data.runs.length ? <p className="empty">No run has reached this service yet.</p> : <div className="table-wrap"><table>

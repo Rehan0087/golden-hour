@@ -8,7 +8,7 @@ interface Mark {
 }
 
 const WIDTH = 1000, LEFT = 24, RIGHT = 40, ROW = 20;
-const LABEL_WIDTH = 7.2;
+const LABEL_WIDTH = 7.9;
 
 /** One clock, two lanes: what the money did, and what we did. It shows who got there first. */
 export function RaceTrack({ view }: { view: CaseView }) {
@@ -23,18 +23,23 @@ export function RaceTrack({ view }: { view: CaseView }) {
   const top = 30 + Math.max(0, ...above.map((item) => item.row)) * ROW, LANE = { money: top, ours: top + 52 };
   const height = LANE.ours + 36 + Math.max(0, ...below.map((item) => item.row)) * ROW;
 
+  const report = ours.find((mark) => mark.kind === 'REPORT'), firstFreeze = ours.find((mark) => mark.kind === 'FROZEN');
+  const reaction = report && firstFreeze ? Math.round(minutesBetween(report.at, firstFreeze.at)) : null;
+
   return (
     <figure className="race">
+      <h2>The race: the money against us</h2>
       <div className="race-scroll" tabIndex={0} role="img" aria-label={`Timeline. Money: ${money.map((mark) => `${clock(mark.at)} ${mark.label}`).join('; ')}. Service: ${ours.map((mark) => `${clock(mark.at)} ${mark.label}`).join('; ')}`}>
         <svg viewBox={`0 0 ${WIDTH} ${height}`}>
           {ticks.map((tick, index) => { const at = LEFT + (index / 5) * (WIDTH - LEFT - RIGHT); return <g key={tick}><line x1={at} x2={at} y1={LANE.money} y2={LANE.ours} className="race-tick" /><text x={at} y={(LANE.money + LANE.ours) / 2 + 4} className="race-time">{clock(tick)}</text></g>; })}
           <line x1={LEFT} x2={WIDTH - RIGHT} y1={LANE.money} y2={LANE.money} className="lane money" />
           <line x1={LEFT} x2={WIDTH - RIGHT} y1={LANE.ours} y2={LANE.ours} className="lane ours" />
+          {reaction !== null && <line x1={x(report!.at)} x2={x(firstFreeze!.at)} y1={LANE.ours} y2={LANE.ours} className="reaction" />}
           {money.map((mark, index) => <Point key={`m${index}`} x={x(mark.at)} y={LANE.money} textY={LANE.money - 16 - above[index]!.row * ROW} alignEnd={above[index]!.alignEnd} mark={mark} lane="money" />)}
           {ours.map((mark, index) => <Point key={`o${index}`} x={x(mark.at)} y={LANE.ours} textY={LANE.ours + 24 + below[index]!.row * ROW} alignEnd={below[index]!.alignEnd} mark={mark} lane="ours" />)}
         </svg>
       </div>
-      <figcaption><span className="key money" />The money <span className="key ours" />Golden Hour</figcaption>
+      <figcaption><span className="key money" />The money <span className="key ours" />Golden Hour{reaction !== null && <strong>{reaction} city minutes from the report to the first freeze</strong>}</figcaption>
     </figure>
   );
 }

@@ -1,7 +1,7 @@
 /* Ice always means frozen. Ember always means that money is moving. Nothing else uses these two colours. */
 :root {
   --mist: #e6ecee; --paper: #fbfcfc; --ink: #15282d; --slate: #536970; --line: #c9d5d8;
-  --ice: #14708f; --ice-soft: #d2e9f1; --ember: #b8470f; --ember-soft: #f9e0d2; --moss: #3c6e3a; --moss-soft: #dcead9;
+  --ice: #14708f; --ice-soft: #d2e9f1; --ember: #ad420c; --ember-soft: #f9e0d2; --moss: #3c6e3a; --moss-soft: #dcead9;
   --sans: 'Anek Bangla Variable', system-ui, sans-serif; --mono: 'Spline Sans Mono', ui-monospace, monospace;
 }
 * { box-sizing: border-box; }
@@ -146,3 +146,46 @@ main :is(h2, h3) { overflow-wrap: anywhere; }
   .stack td[data-label]::before { content: attr(data-label); color: var(--slate); font-size: 0.9rem; }
   .evidence .against, .evidence .for { width: 3rem; } .evidence td:last-child, .evidence th:last-child { padding-left: 0.6rem; }
 }
+
+/* The case page answers first and explains after. */
+.money-bar { margin: -0.4rem 0 1.1rem; } .money-bar-track { display: flex; gap: 3px; height: 1.5rem; }
+.money-bar-track i { min-width: 6px; border-radius: 4px; } .money-bar-track i:first-child { border-radius: 8px 4px 4px 8px; } .money-bar-track i:last-child { border-radius: 4px 8px 8px 4px; } .money-bar-track i:only-child { border-radius: 8px; }
+:is(.money-bar, .swatch).frozen, .money-bar-track .frozen { background: var(--ice); }
+.swatch.loose, .money-bar-track .loose { background: repeating-linear-gradient(-45deg, var(--ember) 0 6px, #d9743f 6px 12px); }
+.swatch.cash, .money-bar-track .cash { background: var(--paper); box-shadow: inset 0 0 0 3px var(--ember); }
+.money-bar ul { list-style: none; padding: 0; margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; } .money-bar li { display: flex; align-items: center; gap: 0.45rem; } .swatch { width: 0.95rem; height: 0.95rem; border-radius: 4px; }
+
+.brief { background: var(--paper); border-radius: 12px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.1rem; }
+.brief > div { padding: 1.1rem 1.25rem 1.2rem; display: grid; gap: 0.35rem; align-content: start; } .brief > div + div { border-left: 1px solid var(--line); }
+.brief h2 { font-size: 0.95rem; font-weight: 600; color: var(--slate); } .brief p { line-height: 1.35; overflow-wrap: anywhere; } .brief > div:nth-child(2) p { font-weight: 650; }
+details.hidden-note { padding: 0.7rem 1.1rem; } .hidden-note summary { font-weight: 600; }
+
+.jump { position: sticky; top: 0; z-index: 2; display: flex; gap: 0.3rem; overflow-x: auto; background: var(--mist); padding-block: 0.5rem; margin-bottom: 0.6rem; }
+.jump a { text-decoration: none; font-weight: 600; white-space: nowrap; padding: 0.6rem 0.9rem 0.5rem; border-radius: 8px; } .jump a:hover { background: var(--paper); }
+.case [id] { scroll-margin-top: 4rem; } html { scroll-behavior: smooth; }
+
+.race h2 { margin-bottom: 0.6rem; } .race text { font-size: 15px; } .race .race-time { font-size: 13.5px; } .race figcaption { flex-wrap: wrap; } .race figcaption strong { margin-left: auto; color: #a5e0f5; font-weight: 650; }
+.reaction { stroke: #6cc3e2; stroke-width: 9; stroke-linecap: round; }
+
+/* Steps hang on one rail. A filled dot is a step that decided something. */
+.steps li { border-top: 0; padding: 0 0 1.05rem; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 2.5rem; position: relative; }
+.steps li::before { content: ''; position: absolute; left: 4.1rem; top: 0.35rem; width: 0.72rem; height: 0.72rem; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 2.5px var(--slate); z-index: 1; }
+.steps li::after { content: ''; position: absolute; left: 4.4rem; top: 0.9rem; bottom: -0.35rem; width: 2px; background: var(--line); } .steps li:last-child::after { display: none; }
+.steps li.is-key::before { background: var(--ink); box-shadow: 0 0 0 2.5px var(--ink); } .steps li.frozen::before { background: var(--ice); box-shadow: 0 0 0 2.5px var(--ice); } .steps li.money::before { background: var(--ember); box-shadow: 0 0 0 2.5px var(--ember); } .steps li.refused::before { background: var(--paper); box-shadow: 0 0 0 2.5px var(--ember); }
+.steps b { font-size: 1.0625rem; font-weight: 650; color: var(--ink); } .steps li.frozen b { color: var(--ice); } .steps li:not(.is-key) :is(b, p) { color: var(--slate); font-weight: 500; }
+.steps details { margin-top: 0.2rem; color: var(--slate); font-size: 0.97rem; } .steps summary { font-weight: 500; text-decoration: underline; text-underline-offset: 0.18em; width: fit-content; padding-block: 0.15rem; }
+.switch { display: inline-flex; background: var(--mist); border-radius: 10px; padding: 3px; flex: none; } .switch button { background: none; border: 0; color: var(--ink); padding: 0.5rem 0.8rem 0.4rem; } .switch button[aria-pressed='true'] { background: var(--paper); box-shadow: 0 1px 3px rgb(21 40 45 / 0.25); }
+
+.case-list td[data-label='Bank'] { white-space: nowrap; } .case-list tr { position: relative; } .case-list td:first-child a::after { content: ''; position: absolute; inset: 0; } .case-list tbody tr:hover { background: #f1f6f7; }
+.share { display: block; height: 5px; width: 6.5rem; margin: 0.3rem 0 0 auto; background: var(--line); border-radius: 9px; overflow: hidden; } .share i { display: block; height: 100%; background: var(--ice); }
+.unsure-tag { margin-left: 0.5rem; padding: 0.05rem 0.5rem 0; border: 1.5px dashed var(--slate); border-radius: 99px; color: var(--ink); font-weight: 600; position: relative; z-index: 1; }
+button, summary, .jump a, .nav-links a { touch-action: manipulation; }
+
+@media (max-width: 72rem) { .brief { grid-template-columns: repeat(2, minmax(0, 1fr)); } .brief > div:nth-child(3) { border-left: 0; } .brief > div:nth-child(n + 3) { border-top: 1px solid var(--line); } }
+@media (max-width: 40rem) { .brief { grid-template-columns: minmax(0, 1fr); } .brief > div + div { border-left: 0; border-top: 1px solid var(--line); } .share { margin-left: 0; } .steps li { gap: 2.3rem; } .race figcaption strong { margin-left: 0; width: 100%; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.page-head .tag:not(.frozen, .moving, .honest) { background: var(--paper); }
+summary { padding-block: 0.55rem; } .steps summary { padding-block: 0.5rem; }
+@media (max-width: 40rem) { #steps .split { flex-wrap: wrap; } }
+.swatch.frozen { background: var(--ice); }
+.swatch.pending, .money-bar-track .pending { background: repeating-linear-gradient(90deg, var(--ice) 0 4px, var(--ice-soft) 4px 10px); }
