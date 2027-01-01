@@ -189,3 +189,7 @@ summary { padding-block: 0.55rem; } .steps summary { padding-block: 0.5rem; }
 @media (max-width: 40rem) { #steps .split { flex-wrap: wrap; } }
 .swatch.frozen { background: var(--ice); }
 .swatch.pending, .money-bar-track .pending { background: repeating-linear-gradient(90deg, var(--ice) 0 4px, var(--ice-soft) 4px 10px); }
+
+/* The bank table ends in a button, so it gets the full width unless the screen is wide. */
+@media (max-width: 96rem) { .columns.admin { grid-template-columns: minmax(0, 1fr); } .columns.admin > :last-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.1rem; align-items: start; } }
+@media (max-width: 40rem) { .part .table-wrap table.banks { min-width: 0; } }

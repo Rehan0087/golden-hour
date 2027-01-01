@@ -46,11 +46,11 @@ export function AdminPage() {
       {data.signUps.length > 0 && <section className="part attention"><h2>People waiting for approval</h2>
         <ul className="plain">{data.signUps.map((person) => <li key={person.userId} className="split"><span><b>{person.name}</b> for {person.bankName}<br /><small>{person.email}, {dateTime(person.createdAt)}</small></span>
           <span className="row"><button disabled={busyPath !== null} onClick={() => change(`signups/${person.userId}/approve`)}>Approve {person.name}</button><button className="quiet" disabled={busyPath !== null} onClick={() => change(`signups/${person.userId}/reject`, `Reject ${person.name}? Their sign-up is deleted.`)}>Reject</button></span></li>)}</ul></section>}
-      <div className="columns">
+      <div className="columns admin">
         <div>
-          <section className="part"><h2>Banks</h2><div className="table-wrap"><table>
+          <section className="part"><h2>Banks</h2><div className="table-wrap"><table className="stack banks">
             <thead><tr><th>Bank</th><th>Portal</th><th className="num">Officers</th><th className="num">Customer cases</th><th className="num">Freezes</th><th><span className="sr">Change</span></th></tr></thead>
-            <tbody>{data.banks.map((bank) => <tr key={bank.bank}><td>{bank.name} <small>{bank.bank}</small></td><td><span className={`tag ${bank.status === 'APPROVED' ? 'honest' : bank.status === 'SUSPENDED' ? 'moving' : ''}`}>{STATUS[bank.status]}</span></td><td className="num">{bank.officers}</td><td className="num">{bank.cases}</td><td className="num">{bank.activeFreezes}</td>
+            <tbody>{data.banks.map((bank) => <tr key={bank.bank}><td>{bank.name} <small>{bank.bank}</small></td><td data-label="Portal"><span className={`tag ${bank.status === 'APPROVED' ? 'honest' : bank.status === 'SUSPENDED' ? 'moving' : ''}`}>{STATUS[bank.status]}</span></td><td className="num" data-label="Officers">{bank.officers}</td><td className="num" data-label="Cases">{bank.cases}</td><td className="num" data-label="Freezes">{bank.activeFreezes}</td>
               <td>{bank.status === 'APPROVED' ? <button className="quiet" disabled={busyPath !== null} onClick={() => change(`banks/${bank.bank}/suspend`, `Suspend ${bank.name}? Its officers lose access at once.`)}>Suspend</button> : bank.status !== 'NOT_JOINED' && <button className="quiet" disabled={busyPath !== null} onClick={() => change(`banks/${bank.bank}/approve`)}>{bank.status === 'SUSPENDED' ? 'Open again' : 'Approve'}</button>}</td></tr>)}</tbody></table></div></section>
           <section className="part"><h2>Runs</h2>{!data.runs.length ? <p className="empty">No run has reached this service yet.</p> : <div className="table-wrap"><table>
             <thead><tr><th>Run</th><th>Status</th><th className="num">Messages</th><th className="num">Cases closed</th><th className="num">Frozen</th><th className="num">AI cost</th></tr></thead>
