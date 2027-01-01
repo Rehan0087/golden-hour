@@ -1,5 +1,5 @@
 import type { AccountFacts, Payment } from '../city/records.ts';
-import type { MessageReading } from '../reading/readingTypes.ts';
+import type { FileReading, MessageReading } from '../reading/readingTypes.ts';
 import type { Flow } from '../tracing/fifo.ts';
 import { isEstablishedBusiness, isIn, largestBefore, minutesBetween, usualMonthlyIncome } from './accountHistory.ts';
 import { SIGNS, WEIGHTS } from './config.ts';
@@ -10,6 +10,8 @@ export interface Claim {
   callerOwnsSource: boolean;
   /** A relative or friend reports for the owner. Anyone may do that (CN-02, 2.2). */
   isForSomeoneElse: boolean;
+  /** Receipts, SMS photos and police reports. They are claims too, so they are compared with the records. */
+  files: Pick<FileReading, 'kind' | 'amount' | 'transferIds'>[];
 }
 
 /** Was this payment really a theft? `source` is the account it left, `receiver` the one it reached first. */
@@ -35,6 +37,11 @@ export function scoreClaim(claim: Claim, theft: Payment, claimedTotal: number, s
   }
   if (theft.memo && isEstablishedBusiness(receiver, theft.amount, theft.at)) add('TRADE_MEMO_TO_BUSINESS', `The payment to this business carried the note "${theft.memo}"`);
   if (amount !== null && amount !== claimedTotal) add('AMOUNT_CONTRADICTED', `The caller says ${taka(amount)}, but the records show ${taka(claimedTotal)}`);
+  for (const file of claim.files.filter((entry) => entry.transferIds.includes(theft.ref) && entry.amount !== null)) {
+    const name = file.kind.toLowerCase().replace('_', ' ');
+    if (file.amount === theft.amount || file.amount === claimedTotal) add('FILE_MATCHES_RECORDS', `The caller's ${name} agrees with the records on ${theft.ref}`);
+    else add('FILE_CONTRADICTS_RECORDS', `The caller's ${name} says ${taka(file.amount!)} for ${theft.ref}, but the records show ${taka(theft.amount)}`);
+  }
   if (givesOrders) add('MANIPULATIVE_TEXT', 'The message tries to give orders to the system or poses as an authority');
   return signals;
 }

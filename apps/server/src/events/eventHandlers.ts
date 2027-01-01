@@ -1,16 +1,20 @@
+import { receiveLapse, receiveResult, receiveUpdate } from '../actions/actionResults.ts';
+import type { CaseManager } from '../cases/caseManager.ts';
+import { addStep } from '../cases/caseStore.ts';
 import type { Investigator } from '../cases/investigator.ts';
 import type { CityClient, CityFile } from '../city/cityClient.ts';
 import type { Database } from '../db/database.ts';
 import type { Reader } from '../reading/reader.ts';
-import type { MessageReading } from '../reading/readingTypes.ts';
+import type { FileReading, MessageReading } from '../reading/readingTypes.ts';
 import type { StoredEvent } from './eventStore.ts';
-import type { MessageReceived, RuleChanged } from './types.ts';
+import type { MessageReceived, RuleChanged, TransferSeen } from './types.ts';
 
 export interface HandlerTools {
   db: Database;
   city: CityClient;
   reader: Reader;
   investigator: Investigator;
+  cases: CaseManager;
 }
 
 /** Handlers can run more than once for one event (after a crash or retry), so each must be repeatable. */
@@ -38,16 +42,38 @@ export async function handleEvent(tools: HandlerTools, { run_uid: runUid, payloa
       return handleMessage(tools, runUid, payload);
     case 'RULE_CHANGE':
       return saveRuleChange(tools, runUid, payload);
-    default:
-      // Action results, watched transfers and lapsed freezes are stored. Their handlers come with the next phases.
+    case 'ACTION_RESULT':
+      return receiveResult(tools, runUid, payload);
+    case 'CALLER_UPDATE':
+      return receiveUpdate(tools, runUid, payload);
+    case 'FREEZE_LAPSED':
+      return receiveLapse(tools, runUid, payload);
+    case 'TRANSFER_SEEN':
+      return noticeTransfer(tools, runUid, payload);
+    case 'CONNECTION_CHECK':
       return;
   }
 }
 
 async function handleMessage(tools: HandlerTools, runUid: string, message: MessageReceived): Promise<void> {
   await readMessage(tools, runUid, message);
-  const found = await tools.db.query('SELECT reading FROM readings WHERE run_uid = $1 AND source_id = $2', [runUid, message.id]);
-  await tools.investigator.investigate(runUid, message, found.rows[0].reading as MessageReading);
+  const ids = [message.id, ...message.attachments.map((file) => file.id)];
+  const readings = new Map((await tools.db.query('SELECT source_id, reading FROM readings WHERE run_uid = $1 AND source_id = ANY($2)', [runUid, ids]))
+    .rows.map((row) => [row.source_id, row.reading]));
+  const reading = readings.get(message.id) as MessageReading;
+  readings.delete(message.id);
+  await tools.cases.receive(runUid, message, reading, readings as Map<string, FileReading>);
+}
+
+/** Small payments into or out of a watched account don't change a case. */
+const SMALLEST_TO_NOTICE = 500;
+
+async function noticeTransfer({ db, cases }: HandlerTools, runUid: string, { action_id, account_id, transfer, at }: TransferSeen): Promise<void> {
+  if (transfer.amount < SMALLEST_TO_NOTICE) return;
+  const found = (await db.query('SELECT case_uid FROM actions a JOIN cases c USING (case_uid) WHERE c.run_uid = $1 AND a.city_action_id = $2', [runUid, action_id])).rows[0];
+  if (!found) return;
+  await addStep(db, found.case_uid, at, 'TRANSFER', `${transfer.amount.toLocaleString('en-IN')} Tk went ${transfer.dir === 'OUT' ? 'out of' : 'into'} ${account_id} (${transfer.ref})`);
+  cases.look(found.case_uid);
 }
 
 async function readMessage({ db, city, reader }: HandlerTools, runUid: string, message: MessageReceived): Promise<void> {
@@ -64,7 +90,7 @@ async function readMessage({ db, city, reader }: HandlerTools, runUid: string, m
   await Promise.all([readText(), ...message.attachments.map(readFile)]);
 }
 
-async function saveRuleChange({ db, city, reader }: HandlerTools, runUid: string, change: RuleChanged): Promise<void> {
+async function saveRuleChange({ db, city, reader, cases }: HandlerTools, runUid: string, change: RuleChanged): Promise<void> {
   const { document } = change;
   const pdf = document.attachment ? await city.callerFile(change.run_id, document.attachment) : undefined;
   const { reading, method } = await reader.document(runUid, document, document.body, pdf);
@@ -73,6 +99,14 @@ async function saveRuleChange({ db, city, reader }: HandlerTools, runUid: string
      ON CONFLICT (run_uid, n) DO NOTHING`,
     [runUid, change.n, change.bank, change.withdrawn, document, reading, method],
   );
+  await db.query(`UPDATE freezes SET status = 'UNDER_REVIEW' WHERE run_uid = $1 AND freeze_id = ANY($2)`, [runUid, change.freezes_under_review]);
+  // Every open case may now need another rule, and closed ones with a freeze under review must confirm it.
+  const affected = await db.query(
+    `SELECT case_uid FROM cases c WHERE run_uid = $1 AND (closed_at IS NULL OR EXISTS (SELECT 1 FROM freezes f WHERE f.case_uid = c.case_uid AND f.status = 'UNDER_REVIEW'))`, [runUid]);
+  for (const { case_uid } of affected.rows) {
+    await addStep(db, case_uid, change.at, 'RULE', `${change.bank} replaced ${change.withdrawn} with ${document.id}`);
+    cases.look(case_uid);
+  }
 }
 
 async function isRead(db: Database, runUid: string, sourceId: string): Promise<boolean> {

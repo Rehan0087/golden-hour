@@ -73,6 +73,13 @@ export interface AccountFacts {
   payments: Payment[];
 }
 
+const BANKS: Record<string, string> = { BC: 'BCB', DW: 'DOEL', NB: 'NEON', OH: 'OHB', SK: 'SKY' };
+
+/** An account's id starts with its bank's letters. */
+export function bankOf(accountId: string): string {
+  return BANKS[accountId.slice(0, 2)] ?? '';
+}
+
 /** Reads bank records in one run. `priority` lets urgent cases pass others in the queue. */
 export class Records {
   private readonly city: CityClient;

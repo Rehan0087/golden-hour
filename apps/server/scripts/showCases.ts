@@ -19,4 +19,8 @@ for (const found of cases) {
   for (const f of found.result?.freezes ?? []) console.log(`    ${f.freezeId} ${f.accountId} ${f.amount}: ${f.estimate} ${f.decision}\n${signs(f.signals)}`);
   for (const text of found.result?.uncertain ?? []) console.log(`    ? ${text}`);
 }
+const replies = (await db.query(
+  `SELECT r.run_id, p.*, e.payload->>'text' AS question FROM replies p JOIN runs r USING (run_uid) JOIN events e ON e.run_uid = p.run_uid AND e.payload->>'id' = p.message_id
+   WHERE cardinality($1::text[]) = 0 OR r.run_id = ANY($1) ORDER BY e.received_at`, [wanted])).rows;
+for (const reply of replies) console.log(`\n--- ${reply.run_id} ${reply.message_id}: ${reply.question}\n    → ${reply.text} [${reply.documents}] ${reply.sent_at ? 'sent' : 'NOT SENT'}`);
 await db.end();

@@ -20,7 +20,7 @@ const account = (id: string, more: Partial<AccountFacts> = {}): AccountFacts => 
   monthly: months(20_000, 6), customerId: 'C', owner: 'Owner', phone: null, simChanged: null, balance: 100_000, freezes: [], payments: [], ...more,
 });
 const claim = (more: Partial<Claim> & { lossKind?: Claim['reading']['lossKind']; amount?: number | null } = {}): Claim =>
-  ({ callerOwnsSource: true, isForSomeoneElse: false, ...more, reading: { lossKind: more.lossKind ?? 'TAKEN', amount: more.amount ?? null, givesOrders: false } });
+  ({ callerOwnsSource: true, isForSomeoneElse: false, files: [], ...more, reading: { lossKind: more.lossKind ?? 'TAKEN', amount: more.amount ?? null, givesOrders: false } });
 const likelihood = (c: Claim, theft: Payment, source: AccountFacts, receiver: AccountFacts, now = NOW) => estimate([
   ...scoreClaim(c, theft, theft.amount, source, receiver),
   ...scoreHolding(receiver, { arrivals: [{ ...theft, stolen: theft.amount, byTheft: { [theft.ref]: theft.amount } }], now, otherVictims: 0, samePhone: [] })]);
@@ -38,6 +38,11 @@ test('a caller who bought something from a shop they know is not believed', () =
   const buyer = account('BC-1000', { payments: [pay('2026-12-10T10:00:00+06:00', 'BC-1000', 'BC-3000', 5_000, { memo: 'phone advance' }), purchase] });
   const shop = account('BC-3000', { type: 'BUSINESS', monthly: months(48_000, 9), payments: [{ ...purchase, dealtBefore: true }] });
   assert.ok(likelihood(claim(), purchase, buyer, shop) < 0.1);
+});
+
+test('a file is compared with the records: a receipt with another amount counts against the claim', () => {
+  const receipt = (amount: number) => claim({ files: [{ kind: 'RECEIPT', amount, transferIds: [theft.ref] }] });
+  assert.ok(likelihood(receipt(50_000), theft, victim, mule) > likelihood(receipt(95_000), theft, victim, mule) + 0.1);
 });
 
 test('a quarrel over goods is not theft, even when everything else looks bad', () => {

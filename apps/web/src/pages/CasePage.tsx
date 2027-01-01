@@ -1,0 +1,112 @@
+import type { ReactNode } from 'react';
+import { Link } from 'wouter';
+import { useApi, type CaseView, type User } from '../api.ts';
+import { clock, DECISIONS, minutesBetween, taka, usd } from '../format.ts';
+import { CorrectionForm } from '../parts/CorrectionForm.tsx';
+import { Estimate, Evidence } from '../parts/Evidence.tsx';
+import { MoneyMap } from '../parts/MoneyMap.tsx';
+import { RaceTrack } from '../parts/RaceTrack.tsx';
+import { CaseStatus, Loading, Stale } from '../parts/Status.tsx';
+
+const STEP_NAMES: Record<string, string> = { MESSAGE: 'Message', INVESTIGATION: 'Looked at the records', ACTION: 'Did', RESULT: 'Answer', TRANSFER: 'Money moved', RULE: 'Rule changed', CLOSED: 'Closed' };
+
+export function CasePage({ id, user }: { id: string; user: User }) {
+  const { data: view, error, reload } = useApi<CaseView>(`/cases/${id}`, 4_000);
+  if (!view) return <Loading error={error} />;
+  const isTheft = view.kind === 'THEFT';
+
+  return (
+    <article className="case">
+      <header className="page-head">
+        <p className="crumb"><Link href="/cases">Cases</Link> / {view.run} at {clock(view.openedAt)}{view.customer && ` / ${view.customer}`}</p>
+        <h1>{headline(view)}</h1>
+        <p className="row"><CaseStatus item={view} /><span>{subline(view)}</span></p>
+      </header>
+      <Stale error={error} />
+      {view.hidden.length > 0 && <aside className="hidden-note"><h2>What you don't see here</h2><ul>{view.hidden.map((text) => <li key={text}>{text}</li>)}</ul></aside>}
+
+      <RaceTrack view={view} />
+
+      {isTheft && view.map.links.length > 0 && <Section title="Where the money went"><MoneyMap view={view} /></Section>}
+
+      <div className="columns">
+        <div>
+          {view.thefts.length > 0 && <Section title="Was it a theft?">
+            {view.thefts.map((theft) => <div key={theft.ref} className="block">
+              <h3>{taka(theft.amount)} at {clock(theft.at)} <code>{theft.ref}</code></h3>
+              <Estimate value={theft.estimate} meaning="this payment was stolen" />
+              <Evidence signals={theft.signals} claim="it was stolen" />
+            </div>)}
+          </Section>}
+          {view.accounts.length > 0 && <Section title={user.bank ? 'Our accounts that the money reached' : 'Accounts that the money reached'}>
+            {view.accounts.map((account) => <div key={account.accountId} className="block">
+              <h3><code>{account.accountId}</code> {account.bank}, {account.type.toLowerCase()} account <span className="decision">{account.stolen ? DECISIONS[account.decision] : 'The money has moved on'}</span></h3>
+              <p>{account.explanation}.</p>
+              <Estimate value={account.estimate} meaning="the money here is stolen" />
+              <Evidence signals={account.signals} claim="this money is stolen" />
+              <Rule rule={account.rule} missing={account.missing} />
+              {user.bank && <CorrectionForm caseUid={view.caseUid} accountId={account.accountId} correction={account.correction} onSaved={reload} />}
+            </div>)}
+          </Section>}
+          {view.reviews.length > 0 && <Section title="Should the freeze be lifted?">
+            {view.reviews.map((review) => <div key={review.freezeId} className="block">
+              <h3>{taka(review.amount)} in <code>{review.accountId}</code> <span className="decision">{DECISIONS[review.decision]}</span></h3>
+              <Estimate value={review.estimate} meaning="the money is honest" />
+              <Evidence signals={review.signals} claim="this money is honest" />
+              <Rule rule={review.rule} missing={[]} />
+              {user.bank && <CorrectionForm caseUid={view.caseUid} accountId={review.accountId} correction={review.correction} onSaved={reload} />}
+            </div>)}
+          </Section>}
+          <Section title="Step by step">
+            <ol className="steps">{view.steps.map((step, index) => <li key={index} className={step.kind.toLowerCase()}><time>{clock(step.at)}</time><div><b>{STEP_NAMES[step.kind] ?? step.kind}</b><p>{step.text}</p></div></li>)}</ol>
+          </Section>
+        </div>
+        <div>
+          {(view.unsure.length > 0 || view.uncertain.length > 0) && <Section title="What we were unsure about"><ul className="plain">{[...new Set([...view.unsure, ...view.uncertain])].map((text) => <li key={text}>{text}</li>)}</ul></Section>}
+          {view.freezes.length > 0 && <Section title="Freezes">
+            <ul className="plain">{view.freezes.map((freeze) => <li key={freeze.freezeId}><b className="ice">{taka(freeze.amount)}</b> in <code>{freeze.accountId}</code><br />{freeze.kind === 'PERMANENT' ? 'For good' : `Temporary${freeze.expiresAt ? `, until about ${clock(freeze.expiresAt)}` : ''}`}, {freeze.status.toLowerCase().replace('_', ' ')}, under <Link href={`/documents/${freeze.basis}`}>{freeze.basis}</Link></li>)}</ul>
+          </Section>}
+          {view.linked.length > 0 && <Section title="Linked cases">
+            <p>Money from these thefts reached the same account.</p>
+            <ul className="plain">{view.linked.map((other) => <li key={other.caseUid}><Link href={`/cases/${other.caseUid}`}>{taka(other.lost)} from a {other.homeBank} customer</Link><br />also reached <code>{other.accounts.join(', ')}</code></li>)}</ul>
+          </Section>}
+          {view.messages.length > 0 && <Section title="What the customer wrote">{view.messages.map((message) => <div key={message.id} className="letter">
+            <p className="meta">{message.from} at {clock(message.at)}{message.files.length > 0 && `, with ${message.files.join(', ')}`}</p><blockquote>{message.text}</blockquote>
+            {message.reply && <><p className="meta">We replied</p><blockquote className="from-us">{message.reply}</blockquote></>}
+          </div>)}</Section>}
+          {view.statements.length > 0 && <Section title="What they answered">{view.statements.map((entry) => <div key={entry.id} className="letter"><p className="meta">{entry.asked?.toLowerCase().replaceAll('_', ' ')} <code>{entry.id}</code></p><blockquote>{entry.text}</blockquote></div>)}</Section>}
+          {view.messageToCaller && <Section title="What we told the customer"><blockquote className="from-us">{view.messageToCaller}</blockquote></Section>}
+          {view.reportToBank && <Section title="Report to the bank"><details><summary>Read the report</summary><pre>{view.reportToBank}</pre></details></Section>}
+          <Section title="AI cost"><p><b>{usd(view.cost)}</b> estimated for this case.</p></Section>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="part"><h2>{title}</h2>{children}</section>;
+}
+
+function Rule({ rule, missing }: { rule: { basis: string; quote: string } | null | undefined; missing: string[] }) {
+  if (!rule) return null;
+  return <p className="rule">Rule: <Link href={`/documents/${rule.basis}`}>{rule.basis}</Link>{rule.quote && <> says "{rule.quote.replaceAll('**', '')}"</>}{missing.length > 0 && <b> Still missing: {missing.join(', ').toLowerCase().replaceAll('_', ' ')}.</b>}</p>;
+}
+
+function headline(view: CaseView) {
+  if (view.kind === 'RELEASE') {
+    const amount = taka(view.underReview);
+    return view.outcome === 'RELEASED' ? <>{amount} was given back to its owner</> : view.underReview ? <>{amount} stays <em className="ice">frozen</em>{view.status === 'OPEN' && ' while we check'}</> : <>A release request without a freeze</>;
+  }
+  if (!view.lost) return <>A report without a payment that fits it</>;
+  if (view.outcome === 'REJECTED') return <>{taka(view.lost)} was not stolen, as far as the records show</>;
+  return <><em className="ice">{taka(view.frozen)}</em> of {taka(view.lost)} is frozen</>;
+}
+
+/** How long it took from the report to the first freeze. */
+function subline(view: CaseView): string {
+  const reported = view.track.ours.find((step) => step.kind === 'REPORT'), frozen = view.track.ours.find((step) => step.kind === 'FROZEN');
+  if (view.atRisk) return `${taka(view.atRisk)} can still get away.`;
+  if (reported && frozen) return `First freeze ${Math.round(minutesBetween(reported.at, frozen.at))} city minutes after the report.`;
+  return view.homeBank;
+}

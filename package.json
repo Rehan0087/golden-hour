@@ -1,5 +1,14 @@
-{ "name": "golden-hour", "private": true, "workspaces": ["apps/*"],
+{
+  "name": "golden-hour",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "npm run dev -w apps/server", "start": "npm start -w apps/server",
-    "test": "npm test -w apps/server", "typecheck": "npm run typecheck -w apps/server"
-  } }
+    "dev": "npm run dev -w apps/server",
+    "start": "npm start -w apps/server",
+    "test": "npm test -w apps/server",
+    "typecheck": "npm run typecheck -w apps/server && npm run typecheck -w apps/web",
+    "build": "npm run build -w apps/web"
+  }
+}

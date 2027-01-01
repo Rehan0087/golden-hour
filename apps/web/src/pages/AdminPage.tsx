@@ -1,0 +1,47 @@
+import { useState } from 'react';
+import { api, useApi } from '../api.ts';
+import { dateTime, taka, usd } from '../format.ts';
+import { Loading, Stale } from '../parts/Status.tsx';
+
+interface Overview {
+  banks: { bank: string; name: string; status: string; officers: number }[];
+  signUps: { userId: string; name: string; email: string; bankName: string; createdAt: string }[];
+  cost: { total: number; calls: number; failed: number };
+  purposes: { purpose: string; model: string; calls: number; cost: number; averageMs: number }[];
+  failures: { run: string | null; at: string; what: string; why: string | null }[];
+  runs: { run: string; status: string; at: string; messages: number; cases: number; closed: number; frozen: number; cost: number }[];
+}
+const STATUS: Record<string, string> = { NOT_JOINED: 'Not signed up', PENDING: 'Waiting for approval', APPROVED: 'Approved', SUSPENDED: 'Suspended' };
+const RUN_STATUS: Record<string, string> = { JOINING: 'Connecting', RUNNING: 'Running', ENDED: 'Finished', GONE: 'Server replaced' };
+
+export function AdminPage() {
+  const { data, error, reload } = useApi<Overview>('/admin/overview', 4_000);
+  const [problem, setProblem] = useState('');
+  if (!data) return <Loading error={error} />;
+  const change = (path: string) => api(`/admin/${path}`, 'POST').then(() => { setProblem(''); void reload(); }, (failure: Error) => setProblem(failure.message));
+  return (
+    <>
+      <header className="page-head"><h1>Banks and activity</h1><p>Suspending a bank closes its portal only. Its cases go on.</p></header>
+      <Stale error={error} />{problem && <p className="problem" role="alert">{problem}</p>}
+      {data.signUps.length > 0 && <section className="part attention"><h2>People waiting for approval</h2>
+        <ul className="plain">{data.signUps.map((person) => <li key={person.userId} className="split"><span><b>{person.name}</b> for {person.bankName}<br /><small>{person.email}, {dateTime(person.createdAt)}</small></span>
+          <span className="row"><button onClick={() => change(`signups/${person.userId}/approve`)}>Approve {person.name}</button><button className="quiet" onClick={() => change(`signups/${person.userId}/reject`)}>Reject</button></span></li>)}</ul></section>}
+      <div className="columns">
+        <div>
+          <section className="part"><h2>Banks</h2><div className="table-wrap"><table>
+            <thead><tr><th>Bank</th><th>Portal</th><th className="num">Officers</th><th /></tr></thead>
+            <tbody>{data.banks.map((bank) => <tr key={bank.bank}><td>{bank.name} <small>{bank.bank}</small></td><td><span className={`tag ${bank.status === 'APPROVED' ? 'honest' : bank.status === 'SUSPENDED' ? 'moving' : ''}`}>{STATUS[bank.status]}</span></td><td className="num">{bank.officers}</td>
+              <td>{bank.status === 'APPROVED' ? <button className="quiet" onClick={() => change(`banks/${bank.bank}/suspend`)}>Suspend</button> : bank.status !== 'NOT_JOINED' && <button className="quiet" onClick={() => change(`banks/${bank.bank}/approve`)}>{bank.status === 'SUSPENDED' ? 'Open again' : 'Approve'}</button>}</td></tr>)}</tbody></table></div></section>
+          <section className="part"><h2>Runs</h2>{!data.runs.length ? <p className="empty">No run has reached this service yet.</p> : <div className="table-wrap"><table>
+            <thead><tr><th>Run</th><th>Status</th><th className="num">Messages</th><th className="num">Cases closed</th><th className="num">Frozen</th><th className="num">AI cost</th></tr></thead>
+            <tbody>{data.runs.map((run) => <tr key={run.run + run.at}><td>{run.run} <small>{dateTime(run.at)}</small></td><td>{RUN_STATUS[run.status]}</td><td className="num">{run.messages}</td><td className="num">{run.closed} of {run.cases}</td><td className="num">{run.frozen ? <b className="ice">{taka(run.frozen)}</b> : '–'}</td><td className="num">{usd(run.cost)}</td></tr>)}</tbody></table></div>}</section>
+        </div>
+        <div>
+          <section className="part"><h2>AI cost</h2><p><b className="big">{usd(data.cost.total)}</b> for {data.cost.calls.toLocaleString('en-IN')} requests{data.cost.failed > 0 && `, of which ${data.cost.failed} failed`}. The cost of each case is on the Cases page.</p>
+            <ul className="plain">{data.purposes.map((row) => <li key={row.purpose + row.model} className="split"><span>{row.purpose}<br /><small>{row.model}, {(row.averageMs / 1000).toFixed(1)} s on average</small></span><span className="num">{usd(row.cost)}<br /><small>{row.calls} times</small></span></li>)}</ul></section>
+          <section className="part"><h2>What failed</h2><p className="hint">The service retries or works around these by itself.</p>{!data.failures.length ? <p className="empty">Nothing has failed.</p> : <ul className="plain failures">{data.failures.map((failure, index) => <li key={index}><b>{failure.what}</b><br /><small>{failure.run ?? 'Outside a run'}, {dateTime(failure.at)}</small><br />{failure.why}</li>)}</ul>}</section>
+        </div>
+      </div>
+    </>
+  );
+}

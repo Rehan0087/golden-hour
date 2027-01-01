@@ -1,0 +1,39 @@
+import { useState } from 'react';
+import { Link } from 'wouter';
+import { useApi, type User } from '../api.ts';
+import { Loading } from '../parts/Status.tsx';
+
+interface DocumentRow { id: string; issuer: string; title: string; effective: string; replaces: string | null; isPdf: boolean; isReplaced: boolean }
+
+export function DocumentsPage({ id, user }: { id?: string; user: User }) {
+  const { data, error } = useApi<DocumentRow[]>('/documents');
+  const [search, setSearch] = useState('');
+  if (!data) return <Loading error={error} />;
+  const shown = data.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(search.toLowerCase()));
+  return (
+    <>
+      <header className="page-head"><h1>Bank documents</h1><p>{user.bank ? `The rules of ${user.bankName} and the City Banking Office.` : 'The rules of all banks.'} They can be read here, but not changed. To tell customers something new, write a notice.</p></header>
+      <div className="library">
+        <div><label className="search">Find a document<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          <ul className="doc-list">{shown.map((row) => <li key={row.id}><Link href={`/documents/${row.id}`} aria-current={row.id === id ? 'page' : undefined}><b>{row.title}</b><small>{row.id}, in force from {row.effective}{row.isReplaced && <span className="unsure"> Replaced</span>}</small></Link></li>)}
+            {!shown.length && <li className="empty">{data.length ? 'No document fits this search.' : 'The documents have not been loaded from the city yet.'}</li>}</ul></div>
+        {id ? <Document id={id} /> : <p className="empty">Choose a document to read it.</p>}
+      </div>
+    </>
+  );
+}
+
+/** The documents use simple marks for headings and bold text. Here they would only be in the way. */
+const plain = (body: string) => body.replaceAll('**', '').replace(/^#+ /gm, '');
+
+function Document({ id }: { id: string }) {
+  const { data, error } = useApi<DocumentRow & { body: string | null }>(`/documents/${id}`);
+  if (!data) return <Loading error={error} />;
+  return (
+    <article className="paper">
+      <h2>{data.title}</h2>
+      <p className="meta">{data.id}, in force from {data.effective}{data.replaces && `, replaces ${data.replaces}`}{data.isPdf && <> <a href={`/api/documents/${id}/pdf`} target="_blank" rel="noreferrer">Open the original PDF</a></>}</p>
+      {data.body ? <pre>{plain(data.body)}</pre> : <p>This is a scan. Open the original PDF to read it.</p>}
+    </article>
+  );
+}

@@ -9,8 +9,8 @@ export type EvidenceAtHand = Partial<Record<EvidenceKind, string[]>>;
 
 export interface FreezePlan {
   accountId: string;
-  /** FREEZE: a rule allows it and we have what it asks for. GATHER: first get `missing`. WATCH and LEAVE: don't freeze. */
-  decision: 'FREEZE' | 'GATHER' | 'WATCH' | 'LEAVE';
+  /** FREEZE: a rule allows it and we have what it asks for. GATHER: first get `missing`. WATCH and LEAVE: don't freeze. FROZEN: done. */
+  decision: 'FREEZE' | 'GATHER' | 'WATCH' | 'LEAVE' | 'FROZEN';
   amount: number;
   /** The amounts to ask for. More than one where the bank limits a request. */
   requests: number[];
@@ -26,15 +26,19 @@ interface Holding {
   stolen: number;
   estimate: number;
   hasPassedMoneyOn: boolean;
+  /** What this case has frozen here already, or asked the bank to freeze. */
+  coveredByUs?: number;
 }
 
 /**
  * Freezes when the money that freezing should save outweighs the harm if we are wrong:
  * P(stolen) x amount likely to escape > P(innocent) x harm of the freeze.
  */
-export function planFreeze({ account, stolen, estimate, hasPassedMoneyOn }: Holding, rules: RuleOption[], atHand: EvidenceAtHand): FreezePlan {
-  const amount = account.balance === null ? stolen : Math.min(stolen, account.balance - alreadyFrozen(account.freezes));
+export function planFreeze({ account, stolen, estimate, hasPassedMoneyOn, coveredByUs = 0 }: Holding, rules: RuleOption[], atHand: EvidenceAtHand): FreezePlan {
+  const open = stolen - coveredByUs;
+  const amount = account.balance === null ? open : Math.min(open, account.balance - alreadyFrozen(account.freezes));
   const plan = { accountId: account.id, amount, requests: [], rule: null, evidence: [], missing: [], estimate };
+  if (stolen > 0 && open <= 0) return { ...plan, amount: 0, decision: 'FROZEN', explanation: 'All traced money here is frozen, or the bank has our request' };
   if (amount <= 0) return { ...plan, amount: 0, decision: 'LEAVE', explanation: 'The traced money has left or is frozen already' };
 
   const escape = hasPassedMoneyOn || account.bank === 'DOEL' ? ESCAPE_CHANCE.HIGH : ESCAPE_CHANCE.USUAL;

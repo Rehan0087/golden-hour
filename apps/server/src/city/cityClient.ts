@@ -1,10 +1,13 @@
+import type { ActionRequest } from '../actions/actionTypes.ts';
 import type { CityEvent } from '../events/types.ts';
-import type { CityAccount, CityAccountTransfer, CityTransfer } from './records.ts';
+import type { CityAccount, CityAccountTransfer, CityFreeze, CityTransfer } from './records.ts';
 import { RateLimiter } from './rateLimiter.ts';
 
 /** The documented limit is 10 a second. One less leaves room for clock differences. */
 const REQUESTS_PER_SECOND = 9;
 const TIMEOUT_MS = 10_000;
+/** Actions go before every lookup, whose priority is the amount of money at risk. */
+const URGENT = 1_000_000_000;
 const SLOW_DOWN_RETRIES = 5;
 
 /**
@@ -17,16 +20,20 @@ export type FailureKind = 'REFUSED' | 'NOT_DONE' | 'UNKNOWN';
 export class CityError extends Error {
   readonly code: string;
   readonly failure: FailureKind;
+  /** With MESSAGE_IN_CASE: the case that already has the message. */
+  readonly caseId: string | undefined;
 
-  constructor(code: string, message: string, failure: FailureKind) {
+  constructor(code: string, message: string, failure: FailureKind, caseId?: string) {
     super(`${code}: ${message}`);
     this.code = code;
     this.failure = failure;
+    this.caseId = caseId;
   }
 }
 
 export interface CityFile {
   id: string;
+  name: string;
   url: string;
 }
 
@@ -81,9 +88,37 @@ export class CityClient {
     return this.file(runId, file.url);
   }
 
-  /** City time now. */
-  async time(runId: string): Promise<string> {
-    return (await this.request<{ at: string }>(runId, 'GET', `/v1/runs/${runId}`)).at;
+  /** City time now, and the city's own file of our cases. */
+  run(runId: string): Promise<{ at: string; status: string; ends_at: string; cases: { case_id: string; message_ids: string[]; action_ids: string[] }[] }> {
+    return this.request(runId, 'GET', `/v1/runs/${runId}`, undefined, URGENT);
+  }
+
+  action(runId: string, actionId: string): Promise<{ action_id: string; type: string; ready_at: string; result: object | null }> {
+    return this.request(runId, 'GET', `/v1/runs/${runId}/actions/${actionId}`, undefined, URGENT);
+  }
+
+  freeze(runId: string, freezeId: string): Promise<CityFreeze> {
+    return this.request(runId, 'GET', `/v1/runs/${runId}/freezes/${freezeId}`, undefined, URGENT);
+  }
+
+  startAction(runId: string, caseId: string, action: ActionRequest, idempotencyKey: string): Promise<{ action_id: string; ready_at: string }> {
+    return this.request(runId, 'POST', `/v1/runs/${runId}/cases/${caseId}/actions`, action, URGENT, { 'Idempotency-Key': idempotencyKey });
+  }
+
+  async openCase(runId: string, messageIds: string[]): Promise<string> {
+    return (await this.request<{ case_id: string }>(runId, 'POST', `/v1/runs/${runId}/cases`, { message_ids: messageIds }, URGENT)).case_id;
+  }
+
+  async addMessage(runId: string, caseId: string, messageId: string): Promise<void> {
+    await this.request(runId, 'POST', `/v1/runs/${runId}/cases/${caseId}/messages`, { message_id: messageId }, URGENT);
+  }
+
+  async closeCase(runId: string, caseId: string, closing: { outcome: string; message_to_caller: string; report_to_bank: string; evidence: string[] }): Promise<void> {
+    await this.request(runId, 'POST', `/v1/runs/${runId}/cases/${caseId}/close`, closing, URGENT);
+  }
+
+  async reply(runId: string, messageId: string, message: string): Promise<void> {
+    await this.request(runId, 'POST', `/v1/runs/${runId}/messages/${messageId}/reply`, { message });
   }
 
   transfer(runId: string, ref: string, priority: number): Promise<CityTransfer | null> {
@@ -115,14 +150,14 @@ export class CityClient {
     return Buffer.from(await response.arrayBuffer());
   }
 
-  private async request<T>(limitedBy: string, method: 'GET' | 'POST', path: string, body?: object, priority = 0): Promise<T> {
-    return await (await this.fetchOk(limitedBy, method, path, body, priority)).json() as T;
+  private async request<T>(limitedBy: string, method: 'GET' | 'POST', path: string, body?: object, priority = 0, headers: Record<string, string> = {}): Promise<T> {
+    return await (await this.fetchOk(limitedBy, method, path, body, priority, headers)).json() as T;
   }
 
-  private async fetchOk(limitedBy: string, method: 'GET' | 'POST', path: string, body?: object, priority = 0): Promise<Response> {
+  private async fetchOk(limitedBy: string, method: 'GET' | 'POST', path: string, body?: object, priority = 0, headers: Record<string, string> = {}): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       await this.limiterFor(limitedBy).take(priority);
-      const response = await this.send(method, path, body);
+      const response = await this.send(method, path, body, headers);
       if (response.ok) return response;
       const error = await toCityError(response);
       if (error.code !== 'SLOW_DOWN' || attempt > SLOW_DOWN_RETRIES) throw error;
@@ -130,11 +165,11 @@ export class CityClient {
     }
   }
 
-  private async send(method: string, path: string, body?: object): Promise<Response> {
+  private async send(method: string, path: string, body: object | undefined, headers: Record<string, string>): Promise<Response> {
     try {
       return await fetch(this.baseUrl + path, {
         method,
-        headers: { Authorization: `Bearer ${this.key}`, ...(body && { 'Content-Type': 'application/json' }) },
+        headers: { ...headers, Authorization: `Bearer ${this.key}`, ...(body && { 'Content-Type': 'application/json' }) },
         body: body && JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -151,8 +186,8 @@ export class CityClient {
 }
 
 async function toCityError(response: Response): Promise<CityError> {
-  const body = await response.json().catch(() => ({})) as { error?: string; message?: string };
-  return new CityError(body.error ?? `HTTP_${response.status}`, body.message ?? response.statusText, failureKind(response.status));
+  const body = await response.json().catch(() => ({})) as { error?: string; message?: string; case_id?: string };
+  return new CityError(body.error ?? `HTTP_${response.status}`, body.message ?? response.statusText, failureKind(response.status), body.case_id);
 }
 
 function failureKind(status: number): FailureKind {

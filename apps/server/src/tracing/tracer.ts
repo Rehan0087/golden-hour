@@ -19,14 +19,14 @@ const MOST_ACCOUNTS = 40;
  * `isOrdinaryPayment` tells when a receiver looks like an honest shop that was simply paid (CN-03, section 3).
  */
 export async function followMoney(
-  records: Records, thefts: Movement[], isOrdinaryPayment: (receiver: AccountFacts, payments: Movement[]) => boolean,
+  records: Records, thefts: Movement[], frozenByUs: Map<string, number>, isOrdinaryPayment: (receiver: AccountFacts, payments: Movement[]) => boolean,
 ): Promise<TraceResult> {
   const accounts = new Map<string, AccountFacts>();
   const ordinary = new Set<string>();
   const missing = new Set<string>();
   for (;;) {
     const ledgers = [...accounts.values()].filter((account) => !ordinary.has(account.id))
-      .map((account) => ({ accountId: account.id, balance: account.balance, movements: account.payments }));
+      .map((account) => ({ accountId: account.id, balance: account.balance, movements: account.payments, frozen: frozenByUs.get(account.id) }));
     const trace = traceStolenMoney(thefts, ledgers);
     const next = trace.holdings
       .filter(({ accountId, stolen }) => stolen >= SMALLEST_TO_FOLLOW && accountId !== CASH && !accounts.has(accountId) && !missing.has(accountId))

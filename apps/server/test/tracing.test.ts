@@ -56,3 +56,11 @@ test('stolen and traced amounts always add up', () => {
   const trace = traceStolenMoney([theft], ledgers(all, { A: 1_234, B: 50, C: 999, D: 0 }));
   assert.equal(trace.holdings.reduce((sum, { stolen }) => sum + stolen, trace.cashedOut), 77_777);
 });
+
+test('frozen money cannot leave: a later cash-out is the holder\'s own', () => {
+  const theft = move(1, 'VICTIM', 'DW', 35_000);
+  const all = [theft, move(20, 'DW', 'CASH', 3_236)];
+  const [ledger] = ledgers(all, { DW: 3_100 });
+  const trace = traceStolenMoney([theft], [{ ...ledger!, frozen: 35_000 }]);
+  assert.deepEqual([held(trace), trace.cashedOut], [{ DW: 35_000 }, 0]);
+});

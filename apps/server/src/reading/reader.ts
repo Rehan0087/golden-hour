@@ -27,6 +27,8 @@ export class Reader {
       instructions: READ_MESSAGE, text: asData('message', hidePhoneNumbers(text)),
     });
     const reading = { ...(claims ?? readMessageByRules(text)), ...idsIn(text) };
+    // Banglish always mixes in English words. Without Bangla letters, the writer should get Latin letters back.
+    if (reading.language === 'MIXED' && !/[\u0980-\u09ff]/.test(text)) reading.language = 'BANGLISH';
     if (claims) reading.uncertain.push(...doubtsAboutAmount(claims.amount, text));
     return { reading, method: claims ? 'LLM' : 'BASIC' };
   }

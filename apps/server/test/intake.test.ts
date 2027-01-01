@@ -9,7 +9,7 @@ const KEY = 'test-key';
 const AT = '2027-01-01T23:10:00+06:00';
 let city: FakeCity, db: pg.Pool, service: FastifyInstance, databaseUrl: string;
 
-const start = () => createService({ cityUrl: city.url, cityKey: KEY, databaseUrl, port: 0, llmKey: null, llmModels: { text: 't', vision: 'v', backup: 'b' } });
+const start = () => createService({ cityUrl: city.url, cityKey: KEY, databaseUrl, port: 0, llmKey: null, llmModels: { text: 't', vision: 'v', backup: 'b' }, firstLogins: [], isProduction: false });
 const send = (event: object, key = KEY) =>
   service.inject({ method: 'POST', url: '/events', headers: { authorization: `Bearer ${key}` }, payload: event });
 const joined = (n: number, token: string, run_id = 'R-1') => ({ run_id, n, kind: 'BANK_JOINED', at: AT, bank: 'BCB', name: 'Byte City Bank', token });

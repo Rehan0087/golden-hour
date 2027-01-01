@@ -1,6 +1,5 @@
 import type pg from 'pg';
 import { inTransaction, type Database } from '../db/database.ts';
-import type { FileReading } from '../reading/readingTypes.ts';
 
 export interface CaseMatter {
   runUid: string;
@@ -51,13 +50,11 @@ async function findCase(tx: pg.PoolClient, matter: CaseMatter): Promise<Attached
       [matter.runUid, matter.ownerName, matter.claimedAmount, matter.theftRefs.length === 0]) : null);
 }
 
-export async function caseTheftRefs(db: Database, caseUid: string): Promise<string[]> {
-  return (await db.query('SELECT transfer_ref FROM case_thefts WHERE case_uid = $1', [caseUid])).rows.map((row) => row.transfer_ref);
-}
-
-export async function saveInvestigation(db: Database, caseUid: string, cityTime: string, result: object, reached: Map<string, number>): Promise<void> {
+export async function saveInvestigation(db: Database, caseUid: string, cityTime: string, result: object, reached: Map<string, number>, theftRefs: string[]): Promise<void> {
   await inTransaction(db, async (tx) => {
     await tx.query('INSERT INTO investigations (case_uid, city_time, result) VALUES ($1, $2, $3)', [caseUid, cityTime, result]);
+    await tx.query(
+      `INSERT INTO case_thefts (run_uid, transfer_ref, case_uid) SELECT run_uid, unnest($2::text[]), case_uid FROM cases WHERE case_uid = $1 ON CONFLICT DO NOTHING`, [caseUid, theftRefs]);
     for (const [accountId, received] of reached) {
       await tx.query(
         `INSERT INTO case_accounts (case_uid, account_id, received) VALUES ($1, $2, $3)
@@ -86,7 +83,12 @@ export async function isTracedAsStolen(db: Database, runUid: string, ref: string
   return Boolean(found.rowCount);
 }
 
-export async function fileReadings(db: Database, runUid: string, fileIds: string[]): Promise<Map<string, FileReading>> {
-  const found = await db.query(`SELECT source_id, reading FROM readings WHERE run_uid = $1 AND kind = 'FILE' AND source_id = ANY($2)`, [runUid, fileIds]);
-  return new Map(found.rows.map((row) => [row.source_id, row.reading]));
+export function describeAttachment(messageId: string, reason: AttachedCase['reason']): string {
+  const why = {
+    NEW: 'opened this case',
+    SAME_MESSAGE: 'was looked at again',
+    SAME_THEFT: 'reports the same transfer, so it joined this case',
+    SAME_OWNER: 'is about the same owner and loss, so it joined this case',
+  };
+  return `${messageId} ${why[reason]}`;
 }

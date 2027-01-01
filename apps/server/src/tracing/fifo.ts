@@ -23,6 +23,8 @@ export interface Ledger {
   balance: number | null;
   /** Every movement in and out since the first theft, or longer. */
   movements: Movement[];
+  /** Stolen money that our own freezes hold here. It can't have left. */
+  frozen?: number;
 }
 
 /** Stolen amounts by the theft they come from. The key is the theft's transfer id. */
@@ -53,6 +55,7 @@ interface Lot {
 }
 
 interface State {
+  frozen: number;
   own: number | null;
   arrivals: Lot[];
 }
@@ -95,11 +98,11 @@ function inOrder(movements: Movement[]): Movement[] {
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-function openingState({ accountId, balance, movements }: Ledger, since: string): State {
-  if (balance === null) return { own: null, arrivals: [] };
+function openingState({ accountId, balance, movements, frozen = 0 }: Ledger, since: string): State {
+  if (balance === null) return { frozen, own: null, arrivals: [] };
   const later = [...new Map(movements.map((movement) => [movement.ref, movement])).values()].filter(({ at }) => at >= since);
   const change = later.reduce((sum, { to, amount }) => sum + (to === accountId ? amount : -amount), 0);
-  return { own: Math.max(0, balance - change), arrivals: [] };
+  return { frozen, own: Math.max(0, balance - change), arrivals: [] };
 }
 
 function putIn(state: State, lots: Lot[]): void {
@@ -119,9 +122,12 @@ function takeOut(state: State, amount: number): Lot[] {
   }
   const taken: Lot[] = [];
   let missing = amount;
+  let free = Math.max(0, stolenHeld - state.frozen);
   while (missing > 0 && state.arrivals.length) {
     const first = state.arrivals[0]!;
-    const part = Math.min(first.amount, missing);
+    const part = Math.min(first.amount, missing, first.theft ? free : Infinity);
+    if (!part) break;
+    if (first.theft) free -= part;
     taken.push({ theft: first.theft, amount: part });
     first.amount -= part;
     missing -= part;
